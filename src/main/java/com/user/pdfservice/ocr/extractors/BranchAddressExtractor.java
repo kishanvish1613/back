@@ -36,6 +36,28 @@ public class BranchAddressExtractor {
     }
 
     private static String extractKotak(String text) {
+        // 1. Footer assistance layout: Contact Us | Branch Address | Branch Phone Number
+        Matcher mBlock = Pattern.compile(
+                "(?is)(?:Branch\\s+Address|Contact\\s+Us[^\n]*Branch\\s+Address).*?" +
+                "(Kotak\\s+Mahindra\\s+Bank\\s+Ltd[^\n]+(?:\n[^\n]+){1,5}?)" +
+                "(?=\\s*Remember|\\s*Registered\\s+Office|\\s*Never\\s+share|\\r|\\n\\s*\\n|$)",
+                Pattern.CASE_INSENSITIVE).matcher(text);
+        if (mBlock.find()) {
+            String raw = mBlock.group(1);
+            raw = raw.replaceAll("(?i)\\(?\\s*Toll[\\s-]*free(?:\\s+number)?\\s*\\)?", "")
+                     .replaceAll("\\b[6-9]\\d{9}\\b", "")
+                     .replaceAll("\\b1800\\s*\\d{4,7}\\b", "")
+                     .replaceAll("\\r?\\n", " ")
+                     .replaceAll("\\s+", " ")
+                     .replaceAll(",\\s*,", ",")
+                     .replaceAll(",\\s*", ", ")
+                     .trim();
+            if (raw.endsWith(",")) raw = raw.substring(0, raw.length() - 1).trim();
+            if (raw.length() > 20 && !raw.equalsIgnoreCase("Branch Phone Number") && !raw.toLowerCase().startsWith("branch phone")) {
+                return clean(raw);
+            }
+        }
+
         Matcher m = Pattern.compile(
                 "(?is)BRANCH\\s+ADDRESS\\s*[:\\-]?\\s*" +
                         "(Kotak\\s+Mahindra\\s+Bank\\s+Ltd[^\n]+(?:\n[^\n]+){1,4}?)" +
@@ -43,17 +65,27 @@ public class BranchAddressExtractor {
                 Pattern.CASE_INSENSITIVE).matcher(text);
 
         if (m.find()) {
-            return clean(m.group(1));
+            String res = clean(m.group(1));
+            if (!res.equalsIgnoreCase("Branch Phone Number") && !res.toLowerCase().startsWith("branch phone")) {
+                return res;
+            }
         }
 
         Matcher m2 = Pattern.compile(
                 "(?is)Branch\\s+Address\\s*\\n(.*?)(?=\\s*Branch\\s+Phone|\\s*Remember|\\s*India|\\r|\\n|$)",
                 Pattern.CASE_INSENSITIVE).matcher(text);
         if (m2.find()) {
-            return clean(m2.group(1));
+            String res = clean(m2.group(1));
+            if (!res.equalsIgnoreCase("Branch Phone Number") && !res.toLowerCase().startsWith("branch phone")) {
+                return res;
+            }
         }
 
-        return extractLabeled(text);
+        String labeled = extractLabeled(text);
+        if (labeled != null && (labeled.equalsIgnoreCase("Branch Phone Number") || labeled.toLowerCase().startsWith("branch phone"))) {
+            return null;
+        }
+        return labeled;
     }
 
     private static String extractHdfc(String text) {

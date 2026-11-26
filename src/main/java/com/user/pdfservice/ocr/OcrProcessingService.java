@@ -83,8 +83,24 @@ public class OcrProcessingService {
             r.customerRelNo = extractCrn(cleaned);
         }
         if (isEmpty(r.email)) {
-            r.email = extractEmail(cleaned);
-            if (r.email != null) r.email = r.email.toLowerCase();
+            if (!r.bankName.equalsIgnoreCase("KOTAK") && !r.bankName.equalsIgnoreCase("KOTAKNEW")) {
+                r.email = extractEmail(cleaned);
+                if (r.email != null) r.email = r.email.toLowerCase();
+            } else {
+                Matcher mKotakEmail = Pattern.compile("(?i)Email(?:\\s*ID)?\\s*[:\\-]?\\s*([A-Za-z0-9._%+-]+@(?!.*kotak)[A-Za-z0-9.-]+\\.[A-Za-z]{2,})").matcher(cleaned);
+                if (mKotakEmail.find()) {
+                    String em = mKotakEmail.group(1).trim().toLowerCase();
+                    if (!em.contains("insurance")) {
+                        r.email = em;
+                    }
+                }
+            }
+        }
+        if (r.email != null && (r.bankName.equalsIgnoreCase("KOTAK") || r.bankName.equalsIgnoreCase("KOTAKNEW"))) {
+            String lower = r.email.toLowerCase();
+            if (lower.contains("kotak.com") || lower.contains("kotak.bank.in") || lower.contains("insurance")) {
+                r.email = null;
+            }
         }
         if (isEmpty(r.phoneNumber)) {
             r.phoneNumber = extractPhone(cleaned);
@@ -727,9 +743,12 @@ public class OcrProcessingService {
         // 5. Branch Name & Location
         Matcher mBranch = Pattern.compile("(?i)\\bBranch\\s*[:\\-]?\\s*([A-Za-z0-9\\s\\-]+?)(?=\\s*Account\\s+Status|\\s*Branch\\s+Phone|\\r|\\n|$)").matcher(text);
         if (mBranch.find()) {
-            r.branch = mBranch.group(1).trim();
-            r.branchLocation = r.branch.contains("-") ? r.branch.split("-", 2)[1].trim() : r.branch;
-            System.out.println("DEBUG: Kotak Branch = " + r.branch);
+            String br = mBranch.group(1).trim();
+            if (!br.equalsIgnoreCase("Address") && !br.toLowerCase().startsWith("phone")) {
+                r.branch = br;
+                r.branchLocation = r.branch.contains("-") ? r.branch.split("-", 2)[1].trim() : r.branch;
+                System.out.println("DEBUG: Kotak Branch = " + r.branch);
+            }
         }
 
         // 6. MICR & IFSC
@@ -802,29 +821,66 @@ public class OcrProcessingService {
         }
         System.out.println("DEBUG: Kotak Balances = Open: " + r.openingBalance + ", Close: " + r.closingBalance);
 
-        // 9. Branch Address & Phone
-        Matcher mBrAddrOld = Pattern.compile("(?is)Branch\\s+Address\\s*[:\\-]\\s*([^\n]+(?:\\n[^\n]+){1,3}?)(?=\\s*Branch\\s+Phone|\\s*MICR|\\s*IFSC|\\r|\\n|$)").matcher(text);
-        if (mBrAddrOld.find()) {
-            r.branchAddress = mBrAddrOld.group(1).replaceAll("\\r?\\n", " ").replaceAll("\\s{2,}", " ").trim();
-        } else {
-            Matcher mBrAddrNew = Pattern.compile("(?is)Branch\\s+Address\\s*\\n(.*?)(?=\\s*Branch\\s+Phone|\\s*Remember|\\s*India|\\r|\\n|$)").matcher(text);
-            if (mBrAddrNew.find()) {
-                r.branchAddress = mBrAddrNew.group(1).replaceAll("\\r?\\n", " ").replaceAll("\\s{2,}", " ").trim();
-            } else {
-                Matcher mContactBranch = Pattern.compile("(?is)Contact\\s+Us\\s+Branch\\s+Address\\s*\\n[^\n]+\\s+([0-9A-Za-z\\s,-]+?\\b\\d{6}\\b[A-Za-z\\s,]*)").matcher(text);
-                if (mContactBranch.find()) {
-                    r.branchAddress = mContactBranch.group(1).replaceAll("\\r?\\n", " ").replaceAll("\\s{2,}", " ").trim();
+        // 9. Branch Address, Branch Phone & Customer Care (Footer Assistance block)
+        Matcher mFooterBlock = Pattern.compile(
+                "(?is)(?:For\\s+assistance[^\n]*|Contact\\s+Us[^\n]*Branch\\s+Address[^\n]*Branch\\s+Phone[^\n]*)(.*?)(?=Remember|Registered\\s+Office|Statement\\s+Generated|$)"
+        ).matcher(text);
+        if (mFooterBlock.find()) {
+            String footer = mFooterBlock.group(1);
+
+            // Toll Free / Customer Care
+            Matcher mToll = Pattern.compile("(1800\\s*\\d{4,7})").matcher(footer);
+            if (mToll.find()) {
+                r.customerCareNo = mToll.group(1).trim();
+            }
+
+            // Branch Phone (10 digit mobile starting with 6-9)
+            Matcher mPhone = Pattern.compile("(?<!\\d)([6-9]\\d{9})(?!\\d)").matcher(footer);
+            if (mPhone.find()) {
+                String p = mPhone.group(1).trim();
+                if (r.accountNumber == null || !r.accountNumber.equals(p)) {
+                    r.branchPhoneNo = p;
+                    System.out.println("DEBUG: Kotak Branch Phone = " + r.branchPhoneNo);
+                }
+            }
+
+            // Branch Address starting with "Kotak Mahindra Bank Ltd"
+            Matcher mAddr = Pattern.compile("(?is)(Kotak\\s+Mahindra\\s+Bank\\s+Ltd[^\n]*(?:\\n[^\n]+){1,4}?\\b(?:India|Madhya\\s+Pradesh|\\d{6})\\b)").matcher(footer);
+            if (mAddr.find()) {
+                String bAddr = mAddr.group(1)
+                        .replaceAll("(?i)\\(?\\s*Toll[\\s-]*free(?:\\s+number)?\\s*\\)?", "")
+                        .replaceAll("\\b[6-9]\\d{9}\\b", "")
+                        .replaceAll("\\b1800\\s*\\d{4,7}\\b", "")
+                        .replaceAll("\\r?\\n", " ")
+                        .replaceAll("\\s+", " ")
+                        .replaceAll(",\\s*,", ",")
+                        .replaceAll(",\\s*", ", ")
+                        .trim();
+                if (bAddr.endsWith(",")) bAddr = bAddr.substring(0, bAddr.length() - 1).trim();
+                r.branchAddress = bAddr;
+                System.out.println("DEBUG: Kotak Branch Address (Footer) = " + r.branchAddress);
+            }
+        }
+
+        if (r.branchAddress == null || r.branchAddress.isBlank() || r.branchAddress.equalsIgnoreCase("Branch Phone Number") || r.branchAddress.toLowerCase().startsWith("branch phone")) {
+            Matcher mBrAddrOld = Pattern.compile("(?is)Branch\\s+Address\\s*[:\\-]\\s*([^\n]+(?:\\n[^\n]+){1,3}?)(?=\\s*Branch\\s+Phone|\\s*MICR|\\s*IFSC|\\r|\\n|$)").matcher(text);
+            if (mBrAddrOld.find()) {
+                String cand = mBrAddrOld.group(1).replaceAll("\\r?\\n", " ").replaceAll("\\s{2,}", " ").trim();
+                if (!cand.equalsIgnoreCase("Branch Phone Number") && !cand.toLowerCase().startsWith("branch phone")) {
+                    r.branchAddress = cand;
                 }
             }
         }
         System.out.println("DEBUG: Kotak Branch Address = " + r.branchAddress);
 
-        Matcher mBrPhone = Pattern.compile("(?i)Branch\\s+Phone(?:\\s+Number|\\s*No\\.?)?\\s*[:\\-]?\\s*([6-9]\\d{9}|[0-9]{10,12})").matcher(text);
-        if (mBrPhone.find()) {
-            String p = mBrPhone.group(1).trim();
-            if (r.accountNumber == null || !r.accountNumber.equals(p)) {
-                r.branchPhoneNo = p;
-                System.out.println("DEBUG: Kotak Branch Phone = " + r.branchPhoneNo);
+        if (r.branchPhoneNo == null) {
+            Matcher mBrPhone = Pattern.compile("(?i)Branch\\s+Phone(?:\\s+Number|\\s*No\\.?)?\\s*[:\\-]?\\s*([6-9]\\d{9}|[0-9]{10,12})").matcher(text);
+            if (mBrPhone.find()) {
+                String p = mBrPhone.group(1).trim();
+                if (r.accountNumber == null || !r.accountNumber.equals(p)) {
+                    r.branchPhoneNo = p;
+                    System.out.println("DEBUG: Kotak Branch Phone = " + r.branchPhoneNo);
+                }
             }
         }
 
@@ -836,12 +892,14 @@ public class OcrProcessingService {
         }
 
         // 11. Customer Care / Helpline
-        Matcher mCare = Pattern.compile("(?i)(?:Contact\\s*Us|Customer\\s*Contact\\s*Centre|Toll\\s*Free|Helpline)\\s*[:\\-]?\\s*([0-9\\s]{4,15})").matcher(text);
-        if (mCare.find()) {
-            r.customerCareNo = mCare.group(1).trim();
-            System.out.println("DEBUG: Kotak Customer Care = " + r.customerCareNo);
-        } else {
-            r.customerCareNo = "1800 4100";
+        if (r.customerCareNo == null) {
+            Matcher mCare = Pattern.compile("(?i)(?:Contact\\s*Us|Customer\\s*Contact\\s*Centre|Toll\\s*Free|Helpline)\\s*[:\\-]?\\s*([0-9\\s]{4,15})").matcher(text);
+            if (mCare.find()) {
+                r.customerCareNo = mCare.group(1).trim();
+                System.out.println("DEBUG: Kotak Customer Care = " + r.customerCareNo);
+            } else {
+                r.customerCareNo = "1800 4100";
+            }
         }
 
         // 12. Account Status & PAN

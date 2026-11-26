@@ -24,13 +24,14 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 @RestController
 @CrossOrigin(origins = "*", exposedHeaders = "Content-Disposition")
 public class PdfController {
 
   private final ObjectMapper mapper = new ObjectMapper();
-  private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd-MMM-yyyy");
+  private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd-MMM-yyyy", Locale.ENGLISH);
   private final AdminService adminService;
 
   public PdfController(AdminService adminService) {
@@ -99,12 +100,12 @@ public class PdfController {
     }
 
     // Choose filename based on bank template
-    String templateStr = statement.meta.template.toString();
+    String templateStr = statement.meta != null && statement.meta.template != null ? statement.meta.template.toString() : "";
     String filename;
 
     if (templateStr.toUpperCase().startsWith("SBI")) {
       filename = PdfGenerator.generateTimestampFilename();
-    } else if (templateStr.equalsIgnoreCase("KOTAKNEW")) {
+    } else if (templateStr.equalsIgnoreCase("KOTAKNEW") || templateStr.equalsIgnoreCase("KOTAK")) {
       filename = buildKotakNewFilename(statement);
     } else {
       filename = PdfGenerator.generateTimestampFilename();
@@ -186,8 +187,15 @@ public class PdfController {
    * Build a KotakNew filename: AccountStatement_dd-MMM-yyyy_dd-MMM-yyyy.pdf
    */
   private String buildKotakNewFilename(Statement stmt) {
-    String startStr = stmt.meta.statementPeriodStart;
-    String endStr = stmt.meta.statementPeriodEnd;
+    String startStr = stmt.meta != null ? stmt.meta.statementPeriodStart : null;
+    String endStr = stmt.meta != null ? stmt.meta.statementPeriodEnd : null;
+
+    if ((startStr == null || startStr.trim().isEmpty()) && stmt.transactions != null && !stmt.transactions.isEmpty()) {
+      startStr = stmt.transactions.get(0).date;
+    }
+    if ((endStr == null || endStr.trim().isEmpty()) && stmt.transactions != null && !stmt.transactions.isEmpty()) {
+      endStr = stmt.transactions.get(stmt.transactions.size() - 1).date;
+    }
 
     LocalDate start = parseDate(startStr);
     LocalDate end = parseDate(endStr);
@@ -196,11 +204,33 @@ public class PdfController {
   }
 
   private LocalDate parseDate(String dateStr) {
-    if (dateStr == null) return LocalDate.now();
-    try {
-      return LocalDate.parse(dateStr);
-    } catch (DateTimeParseException e) {
+    if (dateStr == null || dateStr.trim().isEmpty()) {
       return LocalDate.now();
     }
+    String s = dateStr.trim();
+    if (s.contains("T")) {
+      s = s.substring(0, s.indexOf('T')).trim();
+    }
+    String[] patterns = {
+      "yyyy-MM-dd",
+      "dd-MMM-yyyy",
+      "dd-MM-yyyy",
+      "dd/MM/yyyy",
+      "dd MMM yyyy",
+      "yyyy/MM/dd",
+      "dd.MM.yyyy",
+      "d-MMM-yyyy",
+      "d MMM yyyy",
+      "d/M/yyyy",
+      "d-M-yyyy"
+    };
+    for (String p : patterns) {
+      try {
+        DateTimeFormatter dtf = DateTimeFormatter.ofPattern(p, Locale.ENGLISH);
+        return LocalDate.parse(s, dtf);
+      } catch (Exception ignored) {
+      }
+    }
+    return LocalDate.now();
   }
 }

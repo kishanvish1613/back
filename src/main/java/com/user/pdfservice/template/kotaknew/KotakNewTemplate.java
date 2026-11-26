@@ -158,7 +158,8 @@ public class KotakNewTemplate implements BankPdfTemplate {
 
             // Populate template with total page count
             tpl.beginText();
-            tpl.setFontAndSize(fonts.regular, 10);
+            tpl.setFontAndSize(fonts.regular, 9);
+            tpl.setRGBColorFill(159, 161, 164);
             tpl.showText(String.valueOf(pc.getPageNumber()));
             tpl.endText();
 
@@ -314,11 +315,11 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.beginText();
         cs.appendRawCommands("1 0 0 1 38 643.5 Tm\n");
         cs.setFont(fonts.regular, 11);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f); // Medium Gray
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f); // Medium Gray (#9fa1a4)
         cs.showText("CRN " + crnDisplay);
         cs.endText();
 
-        // Wrapped Address Lines (Starts at Y=610.50, max width 270)
+        // Wrapped Address Lines (Starts at Y=610.50, max width 270, line height 15.0f)
         float maxAddrWidth = 270f;
         List<String> wrappedAddrLines = new ArrayList<>();
         if (stmt.details.address != null && !stmt.details.address.isBlank()) {
@@ -335,7 +336,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
             }
         }
         float addrY = 610.50f;
-        float addrLineH = 14.0f;
+        float addrLineH = 15.0f;
         for (String line : wrappedAddrLines) {
             if (addrY < 538f) break; // keep above MICR line
             cs.beginText();
@@ -351,13 +352,13 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.beginText();
         cs.appendRawCommands("1 0 0 1 38 524.5 Tm\n");
         cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f);
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
         cs.showText("MICR ");
         cs.setFont(fonts.semiBold, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
         cs.showText(stmt.details.micr != null ? stmt.details.micr : "");
         cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f);
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
         cs.showText("   IFSC Code ");
         cs.setFont(fonts.semiBold, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
@@ -369,16 +370,15 @@ public class KotakNewTemplate implements BankPdfTemplate {
          * • Account No.:        Y = 665 (Label Gray + Value SemiBold Black)
          * • Account Type:       Y = 649 (Label Gray + Value SemiBold Black)
          * • Branch:             Y = 633 (Label Gray + Value SemiBold Black)
-         * • Branch Phone:       Y = 617 (Label Gray + Value SemiBold Black)
-         * • Account Status:     Y = 591 (Label Gray + Value SemiBold Black)
-         * • Nominee Registered: Y = 575 (Label Gray + Value SemiBold Black)
-         * • Currency:           Y = 549 (Label Gray + Value SemiBold Black)
+         * • Account Status:     Y = 607 (Label Gray + Value SemiBold Black)
+         * • Nominee Registered: Y = 591 (Label Gray + Value SemiBold Black)
+         * • Currency:           Y = 565 (Label Gray + Value SemiBold Black)
          * ========================================================= */
         // Account No.
         cs.beginText();
         cs.appendRawCommands("1 0 0 1 347.5 665 Tm\n");
         cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f);
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
         cs.showText("Account No. ");
         cs.setFont(fonts.semiBold, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
@@ -389,7 +389,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.beginText();
         cs.appendRawCommands("1 0 0 1 347.5 649 Tm\n");
         cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f);
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
         cs.showText("Account Type  ");
         cs.setFont(fonts.semiBold, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
@@ -401,32 +401,23 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.beginText();
         cs.appendRawCommands("1 0 0 1 347.5 633 Tm\n");
         cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f);
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
         cs.showText("Branch ");
         cs.setFont(fonts.semiBold, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
-        cs.showText(stmt.details.branchAddress != null ? stmt.details.branchAddress : "");
-        cs.endText();
-
-        // Branch Phone Number
-        cs.beginText();
-        cs.appendRawCommands("1 0 0 1 347.5 617 Tm\n");
-        cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f);
-        cs.showText("Branch Phone Number ");
-        cs.setFont(fonts.semiBold, 9);
-        cs.setNonStrokingColor(0f, 0f, 0f);
-        String bPhone = (stmt.details.branchPhoneNo != null && !stmt.details.branchPhoneNo.isBlank() && !stmt.details.branchPhoneNo.equals(stmt.details.accountNumber))
-                ? stmt.details.branchPhoneNo
-                : "9522262613";
-        cs.showText(bPhone);
+        String branchVal = (stmt.details.branch != null && !stmt.details.branch.isBlank())
+                ? stmt.details.branch
+                : ((stmt.details.branchLocation != null && !stmt.details.branchLocation.isBlank())
+                    ? stmt.details.branchLocation
+                    : "Bhopal - Hamedia Road");
+        cs.showText(branchVal);
         cs.endText();
 
         // Account Status
         cs.beginText();
-        cs.appendRawCommands("1 0 0 1 347.5 591 Tm\n");
+        cs.appendRawCommands("1 0 0 1 347.5 607 Tm\n");
         cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f);
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
         cs.showText("Account Status ");
         cs.setFont(fonts.semiBold, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
@@ -435,20 +426,23 @@ public class KotakNewTemplate implements BankPdfTemplate {
 
         // Nominee Registered
         cs.beginText();
-        cs.appendRawCommands("1 0 0 1 347.5 575 Tm\n");
+        cs.appendRawCommands("1 0 0 1 347.5 591 Tm\n");
         cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f);
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
         cs.showText("Nominee Registered ");
         cs.setFont(fonts.semiBold, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
-        cs.showText("Yes");
+        String nomVal = (stmt.details.nomineeName != null && !stmt.details.nomineeName.isBlank())
+                ? stmt.details.nomineeName
+                : "No";
+        cs.showText(nomVal);
         cs.endText();
 
         // Currency
         cs.beginText();
-        cs.appendRawCommands("1 0 0 1 347.5 549 Tm\n");
+        cs.appendRawCommands("1 0 0 1 347.5 565 Tm\n");
         cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f);
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
         cs.showText("Currency ");
         cs.setFont(fonts.semiBold, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
@@ -894,7 +888,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
         String eos1 = "End of Statement";
         float eos1X = centerAlign(eos1, centerPage, fonts.regular, 12);
         cs.beginText();
-        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 616.32 Tm\n", eos1X));
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 598.32 Tm\n", eos1X));
         cs.setFont(fonts.regular, 12);
         cs.setNonStrokingColor(0f, 0f, 0f);
         cs.showText(eos1);
@@ -903,7 +897,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
         String eos2 = "Any discrepancy in the statement should be brought to the notice of Kotak Mahindra Bank Ltd. within";
         float eos2X = centerAlign(eos2, centerPage, fonts.regular, 9.12f);
         cs.beginText();
-        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 600.32 Tm\n", eos2X));
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 582.32 Tm\n", eos2X));
         cs.setFont(fonts.regular, 9.12f);
         cs.setNonStrokingColor(0f, 0f, 0f);
         cs.showText(eos2);
@@ -912,16 +906,16 @@ public class KotakNewTemplate implements BankPdfTemplate {
         String eos3 = "one month from the date of receipt of the statement.";
         float eos3X = centerAlign(eos3, centerPage, fonts.regular, 9.12f);
         cs.beginText();
-        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 584.32 Tm\n", eos3X));
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 566.32 Tm\n", eos3X));
         cs.setFont(fonts.regular, 9.12f);
         cs.setNonStrokingColor(0f, 0f, 0f);
         cs.showText(eos3);
         cs.endText();
 
-        String eos4 = "This is a system generated report and does not require signature & stamp.";
+        String eos4 = "This is a system generated report and does not require signature and stamp.";
         float eos4X = centerAlign(eos4, centerPage, fonts.regular, 9.12f);
         cs.beginText();
-        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 568.32 Tm\n", eos4X));
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 550.32 Tm\n", eos4X));
         cs.setFont(fonts.regular, 9.12f);
         cs.setNonStrokingColor(0f, 0f, 0f);
         cs.showText(eos4);
@@ -938,7 +932,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
         /* =========================================================
          * 6. ASSISTANCE SECTION (Red Bar + 3-Column Contact Details)
          * ========================================================= */
-        float assistBaseY = 245f;
+        float assistBaseY = 250f;
 
         // Red Header Bar ("For assistance, reach out to us at:")
         cs.saveGraphicsState();
@@ -955,16 +949,16 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.endText();
 
         // 3-Column Layout Geometry
-        float midLeftX     = 184f; // divider 1
-        float midRightX    = 416f; // divider 2
+        float midLeftX     = 152.22f; // divider 1
+        float midRightX    = 442.78f; // divider 2
 
-        float col1Center   = 110f;          // Contact Us center
-        float col2Center   = 300f;          // Branch Address center
-        float col3Center   = 487.5f;        // Branch Phone center
+        float col1Center   = 94.115f;       // Contact Us center
+        float col2Center   = 297.50f;       // Branch Address center
+        float col3Center   = 500.885f;      // Branch Phone center
 
         // Vertical dividers
-        float divTop = assistBaseY - 15f;
-        float divBottom = assistBaseY - 76f;
+        float divTop = 235f;
+        float divBottom = 167f;
         cs.setLineWidth(1f);
         cs.setStrokingColor(0.62353f, 0.63137f, 0.64314f); // Gray divider lines
         cs.moveTo(midLeftX, divTop);
@@ -975,7 +969,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.stroke();
 
         float iconSize = 21f;
-        float iconY = assistBaseY - 33f;
+        float iconY = 217f;
 
         // ---- Column 1: Contact Us (Phone icon -> Obj 25: smask img2, Obj 26: img3) ----
         Image img3 = extractedImages.get("img3");
@@ -984,11 +978,11 @@ public class KotakNewTemplate implements BankPdfTemplate {
         }
 
         cs.beginText();
-        cs.setFont(fonts.semiBold, 9);
+        cs.setFont(fonts.regular, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
         String t1 = "Contact Us";
-        float t1X = centerAlign(t1, col1Center, fonts.semiBold, 9);
-        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f %.2f Tm\n", t1X, assistBaseY - 45f));
+        float t1X = centerAlign(t1, col1Center, fonts.regular, 9);
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 205.00 Tm\n", t1X));
         cs.showText(t1);
         cs.endText();
 
@@ -997,16 +991,16 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.setNonStrokingColor(0f, 0f, 0f);
         String num1 = "1800 4100";
         float num1X = centerAlign(num1, col1Center, fonts.regular, 9);
-        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f %.2f Tm\n", num1X, assistBaseY - 57f));
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 193.00 Tm\n", num1X));
         cs.showText(num1);
         cs.endText();
 
         cs.beginText();
-        cs.setFont(fonts.regular, 7);
+        cs.setFont(fonts.regular, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
         String note = "(Toll-free number)";
-        float noteX = centerAlign(note, col1Center, fonts.regular, 7);
-        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f %.2f Tm\n", noteX, assistBaseY - 69f));
+        float noteX = centerAlign(note, col1Center, fonts.regular, 9);
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 181.00 Tm\n", noteX));
         cs.showText(note);
         cs.endText();
 
@@ -1017,25 +1011,39 @@ public class KotakNewTemplate implements BankPdfTemplate {
         }
 
         cs.beginText();
-        cs.setFont(fonts.semiBold, 9);
+        cs.setFont(fonts.regular, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
         String t2 = "Branch Address";
-        float t2X = centerAlign(t2, col2Center, fonts.semiBold, 9);
-        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f %.2f Tm\n", t2X, assistBaseY - 45f));
+        float t2X = centerAlign(t2, col2Center, fonts.regular, 9);
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 205.00 Tm\n", t2X));
         cs.showText(t2);
         cs.endText();
 
-        float addrMaxWidth = 216f;
-        String bAddress = (stmt.details.branchAddress != null && !stmt.details.branchAddress.isBlank())
-                ? stmt.details.branchAddress
-                : "27 BKC, C 27, G Block, Bandra Kurla Complex, Bandra (E), Mumbai";
-        List<String> brLines = wrapTextByWidth(bAddress, fonts.regular, 7.5f, addrMaxWidth);
-        float brFontSize = (brLines.size() > 3) ? 6.5f : 7.5f;
-        float lineHeight = (brLines.size() > 3) ? 8.5f : 9.5f;
-        if (brFontSize != 7.5f) {
-            brLines = wrapTextByWidth(bAddress, fonts.regular, brFontSize, addrMaxWidth);
+        float addrMaxWidth = 270f;
+        List<String> brLines;
+        if (stmt.details.branchAddress != null && !stmt.details.branchAddress.isBlank()) {
+            String bAddrRaw = stmt.details.branchAddress.trim();
+            if (bAddrRaw.contains("\n")) {
+                brLines = new ArrayList<>();
+                for (String part : bAddrRaw.split("\\r?\\n")) {
+                    String trimmed = part.trim();
+                    if (!trimmed.isEmpty()) {
+                        brLines.addAll(wrapTextByWidth(trimmed, fonts.regular, 9.0f, addrMaxWidth));
+                    }
+                }
+            } else {
+                brLines = wrapTextByWidth(bAddrRaw, fonts.regular, 9.0f, addrMaxWidth);
+            }
+        } else {
+            brLines = List.of(
+                    "Kotak Mahindra Bank Ltd,Ground Floor, Mezzanine Floor,Hotel Blue",
+                    "Star, 62 Hamedia Road,Near Sangam Cinema,Bhopal, Bhopal-462001,",
+                    "Madhya Pradesh, India"
+            );
         }
-        float addrY = assistBaseY - 57f;
+        float brFontSize = 9.0f;
+        float lineHeight = 12.0f;
+        float addrY = 193.00f;
         for (int i = 0; i < Math.min(brLines.size(), 3); i++) {
             String line = brLines.get(i);
             float lineX = centerAlign(line, col2Center, fonts.regular, brFontSize);
@@ -1053,11 +1061,11 @@ public class KotakNewTemplate implements BankPdfTemplate {
         }
 
         cs.beginText();
-        cs.setFont(fonts.semiBold, 9);
+        cs.setFont(fonts.regular, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
         String t3 = "Branch Phone Number";
-        float t3X = centerAlign(t3, col3Center, fonts.semiBold, 9);
-        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f %.2f Tm\n", t3X, assistBaseY - 45f));
+        float t3X = centerAlign(t3, col3Center, fonts.regular, 9);
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 205.00 Tm\n", t3X));
         cs.showText(t3);
         cs.endText();
 
@@ -1068,7 +1076,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
                 ? stmt.details.branchPhoneNo
                 : "9522262613";
         float phoneX = centerAlign(phone, col3Center, fonts.regular, 9);
-        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f %.2f Tm\n", phoneX, assistBaseY - 57f));
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 193.00 Tm\n", phoneX));
         cs.showText(phone);
         cs.endText();
 
@@ -1205,30 +1213,30 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.saveGraphicsState();
         cs.setStrokingColor(0.62353f, 0.63137f, 0.64314f); // Gray Border
         cs.setNonStrokingColor(1f, 1f, 1f); // White Fill
-        cs.setLineWidth(0.5f);
-        cs.moveTo(47f, 310f);
-        cs.lineTo(548f, 310f);
-        cs.curveTo(554.08f, 310f, 559f, 314.92f, 559f, 321f);
-        cs.lineTo(559f, 699f);
-        cs.curveTo(559f, 705.08f, 554.08f, 710f, 548f, 710f);
-        cs.lineTo(47f, 710f);
-        cs.curveTo(40.92f, 710f, 36f, 705.08f, 36f, 699f);
-        cs.lineTo(36f, 321f);
-        cs.curveTo(36f, 314.92f, 40.92f, 310f, 47f, 310f);
+        cs.setLineWidth(1.0f);
+        cs.moveTo(46.00f, 308.24f);
+        cs.lineTo(549.00f, 308.24f);
+        cs.curveTo(554.52f, 308.24f, 559.00f, 312.72f, 559.00f, 318.24f);
+        cs.lineTo(559.00f, 702.00f);
+        cs.curveTo(559.00f, 707.52f, 554.52f, 712.00f, 549.00f, 712.00f);
+        cs.lineTo(46.00f, 712.00f);
+        cs.curveTo(40.48f, 712.00f, 36.00f, 707.52f, 36.00f, 702.00f);
+        cs.lineTo(36.00f, 318.24f);
+        cs.curveTo(36.00f, 312.72f, 40.48f, 308.24f, 46.00f, 308.24f);
         cs.fillAndStroke();
         cs.restoreGraphicsState();
 
         /* =========================================================
          * 3. 12 BULLET NOTICES -> Obj 34 (smask img7), Obj 35 (img8)
          * ========================================================= */
-        float curY = 696f;
-        float textX = 66.0f;
-        float bulletIconX = 49.0f;
-        float maxTextW = 482f;
-        float fontSize = 7.15f;
-        float lineH = 8.0f;
-        float regularGap = 9.0f;
-        float largerGap = 13.0f;
+        float curY = 692.32f;
+        float textX = 68.53f;
+        float bulletIconX = 49.53f;
+        float maxTextW = 485.5f;
+        float fontSize = 7.68f;
+        float lineH = 7.68f;
+        float regularGap = 10.0f;
+        float largerGap = 16.32f;
 
         Image img8 = extractedImages.get("img8");
 
@@ -1248,7 +1256,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
                 cs.endText();
                 curY -= lineH;
             }
-            float gap = (i >= 9) ? largerGap : regularGap;
+            float gap = (i == 9) ? largerGap : regularGap;
             curY -= gap;
         }
 
@@ -1257,31 +1265,32 @@ public class KotakNewTemplate implements BankPdfTemplate {
          * ========================================================= */
         cs.saveGraphicsState();
         cs.setNonStrokingColor(0.92941f, 0.1098f, 0.14118f); // Kotak Red
-        cs.addRect(36f, 256f, 523f, 25f);
+        cs.addRect(36f, 254.24f, 523f, 25f);
         cs.fill();
         cs.restoreGraphicsState();
 
         cs.beginText();
         cs.setFont(fonts.regular, 12);
         cs.setNonStrokingColor(1f, 1f, 1f); // White
-        cs.appendRawCommands("1 0 0 1 228.27 263.5 Tm\n");
+        cs.appendRawCommands("1 0 0 1 228.27 261.74 Tm\n");
         cs.showText("Commonly Used Narrations");
         cs.endText();
 
         /* =========================================================
          * 5. NARRATIONS TABLE GRID (13 Rows x 2 Columns)
          * ========================================================= */
-        float rowH = 13.54f;
-        float rowY = 256f - rowH; // 242.46f
+        float rowH = 13.68f;
+        float rowTop = 254.24f;
 
         cs.saveGraphicsState();
         cs.setLineCapStyle(2);
         cs.setLineWidth(0.5f);
         cs.setStrokingColor(0.62353f, 0.63137f, 0.64314f); // Grid Border Gray
         for (int i = 0; i < 13; i++) {
-            cs.addRect(36f, rowY - (i * rowH), 261.5f, rowH); // Left cell border
+            float yCell = rowTop - ((i + 1) * rowH);
+            cs.addRect(36f, yCell, 261.5f, rowH); // Left cell border
             cs.stroke();
-            cs.addRect(297.5f, rowY - (i * rowH), 261.5f, rowH); // Right cell border
+            cs.addRect(297.5f, yCell, 261.5f, rowH); // Right cell border
             cs.stroke();
         }
         cs.restoreGraphicsState();
@@ -1302,12 +1311,12 @@ public class KotakNewTemplate implements BankPdfTemplate {
                 new String[] {"NEFT - National Electronic Funds Transfer", "Sweep transfer from - Broken existing Term Deposit"}
         );
 
-        double textY2 = 245.46;
+        double textY2 = 243.56;
         for (String[] pair : transactionCodes) {
             // Left column abbreviation text
             cs.beginText();
             cs.setTextMatrix(1, 0, 0, 1, 39f, textY2);
-            cs.setFont(fonts.regular, 7.0f);
+            cs.setFont(fonts.regular, 7.68f);
             cs.setNonStrokingColor(0f, 0f, 0f); // Black
             cs.showText(pair[0]);
             cs.endText();
@@ -1315,7 +1324,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
             // Right column abbreviation text
             cs.beginText();
             cs.setTextMatrix(1, 0, 0, 1, 300.5f, textY2);
-            cs.setFont(fonts.regular, 7.0f);
+            cs.setFont(fonts.regular, 7.68f);
             cs.setNonStrokingColor(0f, 0f, 0f); // Black
             cs.showText(pair[1]);
             cs.endText();
@@ -1327,6 +1336,15 @@ public class KotakNewTemplate implements BankPdfTemplate {
         PdfGState gs = new PdfGState();
         gs.setFillOpacity(1.0f);
         cs.setGState(gs);
+
+        // Link underline on Page 10 (under reach-us link)
+        cs.saveGraphicsState();
+        cs.setLineWidth(0.5f);
+        cs.setStrokingColor(0f, 0f, 0f);
+        cs.moveTo(230.98f, 429.32f);
+        cs.lineTo(376.07f, 429.32f);
+        cs.stroke();
+        cs.restoreGraphicsState();
 
         // Obj 37: Link Annotation on Page 10
         PdfAction act10 = new PdfAction("https://www.kotak.bank.in/en/reach-us.html");
@@ -1349,7 +1367,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
 
         // Line 1: Customer Name (UPPERCASE)
         cs.beginText();
-        cs.setFont(fonts.semiBold, 9);
+        cs.setFont(fonts.regular, 9);
         cs.setNonStrokingColor(0f, 0f, 0f); // Pure Black
         cs.appendRawCommands("1 0 0 1 36 821 Tm\n");
         cs.showText(name.toUpperCase());
@@ -1358,7 +1376,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
         // Line 2: "Account No." (Gray) + Value (Black)
         cs.beginText();
         cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f); // Medium Gray label
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f); // Medium Gray label (#9fa1a4)
         cs.appendRawCommands("1 0 0 1 36 809 Tm\n");
         cs.showText("Account No. ");
         cs.setFont(fonts.semiBold, 9);
@@ -1369,7 +1387,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
         // Line 3: "Account Statement" (Gray) + Period (Black)
         cs.beginText();
         cs.setFont(fonts.regular, 9);
-        cs.setNonStrokingColor(0.35f, 0.35f, 0.35f); // Medium Gray label
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f); // Medium Gray label (#9fa1a4)
         cs.appendRawCommands("1 0 0 1 36 797 Tm\n");
         cs.showText("Account Statement ");
         cs.setFont(fonts.semiBold, 9);
@@ -1382,19 +1400,22 @@ public class KotakNewTemplate implements BankPdfTemplate {
         String date = TemplateUtils.formatDateTimeDMMMYYYYHHMM(stmt.meta.generatedAt);
         cs.beginText();
         cs.setFont(fonts.regular, 9.6f);
-        cs.setNonStrokingColor(0.40f, 0.40f, 0.40f);
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
         cs.appendRawCommands("1 0 0 1 36 16 Tm\n");
         cs.showText("Statement Generated on " + date);
         cs.endText();
 
+        String pagePrefix = "Page " + page + " of ";
+        float textWidth = fonts.regular.getWidthPoint(pagePrefix, 10f);
+        float pageStartX = 559.00f - textWidth;
+
         cs.beginText();
         cs.setFont(fonts.regular, 10);
-        cs.setNonStrokingColor(0.40f, 0.40f, 0.40f);
-        cs.appendRawCommands("1 0 0 1 518.99 16 Tm\n");
-        cs.showText("Page " + page + " of ");
+        cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
+        cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f 16 Tm\n", pageStartX));
+        cs.showText(pagePrefix);
         cs.endText();
 
-        float textWidth = fonts.regular.getWidthPoint("Page " + page + " of ", 10f);
-        cs.getPdfContentByte().addTemplate(tpl, 518.99f + textWidth, 16f);
+        cs.getPdfContentByte().addTemplate(tpl, 559.00f, 16f);
     }
 }

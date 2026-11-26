@@ -6,6 +6,7 @@ import java.awt.color.ICC_Profile;
 import com.user.pdfservice.model.*;
 import com.user.pdfservice.template.kotaknew.KotakNewTemplate;
 import org.apache.pdfbox.cos.*;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
@@ -23,18 +24,76 @@ import static org.junit.jupiter.api.Assertions.*;
 public class TestKotakInspect {
 
     @Test
-    public void testImageTagIcc() throws Exception {
-        PdfReader reader = new PdfReader("account-bank.pdf");
-        PRStream s29 = (PRStream) reader.getPdfObject(29);
-        PRStream s30 = (PRStream) reader.getPdfObject(30);
-        byte[] iccBytes = PdfReader.getStreamBytes(s29);
-        System.out.println("s29 decompressed len: " + iccBytes.length);
-        ICC_Profile icc = ICC_Profile.getInstance(iccBytes);
-        System.out.println("ICC profile loaded: " + icc.getNumComponents());
-        Image img6 = Image.getInstance(PdfReader.getStreamBytesRaw(s30));
-        img6.tagICC(icc);
-        System.out.println("Tagged ICC successfully! Has ICC: " + img6.hasICCProfile());
-        reader.close();
+    public void testOcrTextExtraction() throws Exception {
+        File file = new File("account-bank.pdf");
+        if (!file.exists()) return;
+        try (PDDocument doc = PDDocument.load(file)) {
+            PDFTextStripper stripper = new PDFTextStripper();
+            stripper.setSortByPosition(true);
+            String fullText = stripper.getText(doc);
+            
+            stripper.setStartPage(9);
+            stripper.setEndPage(9);
+            String p9 = stripper.getText(doc);
+            System.out.println("=== PAGE 9 TEXT ===");
+            System.out.println(p9);
+
+            com.user.pdfservice.ocr.OcrResult res = com.user.pdfservice.ocr.OcrProcessingService.process(fullText);
+            System.out.println("=== OCR RESULT FULL DOC ===");
+            System.out.println("name: " + res.name);
+            System.out.println("crn: " + res.customerRelNo);
+            System.out.println("address: " + res.address);
+            System.out.println("branch: " + res.branch);
+            System.out.println("branchAddress: " + res.branchAddress);
+            System.out.println("branchPhoneNo: " + res.branchPhoneNo);
+            System.out.println("customerCareNo: " + res.customerCareNo);
+            System.out.println("email: " + res.email);
+            System.out.println("phoneNumber: " + res.phoneNumber);
+            System.out.println("statementPeriodStart: " + res.statementPeriodStart);
+            System.out.println("statementPeriodEnd: " + res.statementPeriodEnd);
+
+            // Assertions for OCR accuracy
+            assertNull(res.email, "Email should be null (not institutional dc.insurance@kotak.com)");
+            assertNotNull(res.branchAddress, "Branch address should not be null");
+            assertFalse(res.branchAddress.contains("Branch Phone Number"), "Branch address should not contain label 'Branch Phone Number'");
+            assertTrue(res.branchAddress.contains("Kotak Mahindra Bank Ltd"), "Branch address must start with bank name");
+            assertTrue(res.branchAddress.contains("Hamedia Road"), "Branch address must contain Hamedia Road");
+            assertEquals("9522262613", res.branchPhoneNo, "Branch phone number should be 9522262613");
+            assertEquals("1800 4100", res.customerCareNo, "Customer care toll free should be 1800 4100");
+        }
+    }
+
+    @Test
+    public void testKotakFilenameGeneration() throws Exception {
+        com.user.pdfservice.model.Statement stmt = new com.user.pdfservice.model.Statement();
+        stmt.meta = new com.user.pdfservice.model.StatementMeta();
+        stmt.meta.template = com.user.pdfservice.model.BankTemplate.KOTAKNEW;
+
+        // Test with ISO date string (as sent by frontend wizard)
+        stmt.meta.statementPeriodStart = "2026-07-01T00:00:00.000Z";
+        stmt.meta.statementPeriodEnd = "2026-09-30T00:00:00.000Z";
+
+        // Invoke buildKotakNewFilename using reflection on PdfController
+        com.user.pdfservice.controller.PdfController ctrl = new com.user.pdfservice.controller.PdfController(null);
+        java.lang.reflect.Method m = com.user.pdfservice.controller.PdfController.class.getDeclaredMethod("buildKotakNewFilename", com.user.pdfservice.model.Statement.class);
+        m.setAccessible(true);
+        String fn = (String) m.invoke(ctrl, stmt);
+        System.out.println("Generated filename (ISO): " + fn);
+        assertEquals("AccountStatement_01-Jul-2026_30-Sep-2026.pdf", fn);
+
+        // Test with dd-MM-yyyy string
+        stmt.meta.statementPeriodStart = "01-07-2026";
+        stmt.meta.statementPeriodEnd = "30-09-2026";
+        String fn2 = (String) m.invoke(ctrl, stmt);
+        System.out.println("Generated filename (dd-MM-yyyy): " + fn2);
+        assertEquals("AccountStatement_01-Jul-2026_30-Sep-2026.pdf", fn2);
+
+        // Test with dd MMM yyyy string
+        stmt.meta.statementPeriodStart = "01 Jul 2026";
+        stmt.meta.statementPeriodEnd = "30 Sep 2026";
+        String fn3 = (String) m.invoke(ctrl, stmt);
+        System.out.println("Generated filename (dd MMM yyyy): " + fn3);
+        assertEquals("AccountStatement_01-Jul-2026_30-Sep-2026.pdf", fn3);
     }
 
     @Test
