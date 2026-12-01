@@ -117,6 +117,7 @@ public class PdfController {
             .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_PDF_VALUE)
             .header(HttpHeaders.CONTENT_DISPOSITION,
                     "attachment; filename=\"" + filename + "\"")
+            .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Content-Disposition")
             .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(pdf.length))
             .cacheControl(CacheControl.noCache().noStore().mustRevalidate())
             .header(HttpHeaders.PRAGMA, "no-cache")
@@ -199,6 +200,15 @@ public class PdfController {
 
     LocalDate start = parseDate(startStr);
     LocalDate end = parseDate(endStr);
+    if (startStr == null && endStr != null) {
+      start = end;
+    } else if (endStr == null && startStr != null) {
+      end = start;
+    } else if (start.isAfter(end)) {
+      LocalDate tmp = start;
+      start = end;
+      end = tmp;
+    }
 
     return "AccountStatement_" + start.format(DATE_FORMAT) + "_" + end.format(DATE_FORMAT) + ".pdf";
   }

@@ -121,7 +121,11 @@ public class KotakNewTemplate implements BankPdfTemplate {
                 canvas.drawImage(img0, 595f, 0f, 0f, 74.85f, 0f, 767.15f);
             }
 
-            PageCursor pc = new PageCursor(doc, writer, fonts, tpl, canvas, PAGE1_TXN_START);
+            String ckycRaw = getCkycNumber();
+            boolean hasCkyc = !ckycRaw.isBlank() && !ckycRaw.equalsIgnoreCase("Not Available");
+            float ckycShift = hasCkyc ? 26.0f : 0f;
+
+            PageCursor pc = new PageCursor(doc, writer, fonts, tpl, canvas, PAGE1_TXN_START - ckycShift);
             pc.setPageHeaderRenderer(() -> {
                 try {
                     drawHeader(canvas, fonts);
@@ -139,8 +143,8 @@ public class KotakNewTemplate implements BankPdfTemplate {
 
             // Render Page 1
             renderHeader(canvas, fonts);
-            renderTransactionTableHeader(canvas, fonts, 487.5f);
-            renderOpeningBalance(canvas, fonts);
+            renderTransactionTableHeader(canvas, fonts, 487.5f - ckycShift);
+            renderOpeningBalance(canvas, fonts, 451.82f - ckycShift);
 
             // Transactions across pages
             drawAllTransactions(stmt.transactions, pc, fonts);
@@ -365,6 +369,19 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.showText(stmt.details.ifsc != null ? stmt.details.ifsc : "");
         cs.endText();
 
+        String ckycVal = getCkycNumber();
+        if (!ckycVal.isBlank() && !ckycVal.equalsIgnoreCase("Not Available")) {
+            cs.beginText();
+            cs.appendRawCommands("1 0 0 1 38 503.5 Tm\n");
+            cs.setFont(fonts.regular, 9);
+            cs.setNonStrokingColor(0.62353f, 0.63137f, 0.64314f);
+            cs.showText("CKYC Number ");
+            cs.setFont(fonts.semiBold, 9);
+            cs.setNonStrokingColor(0f, 0f, 0f);
+            cs.showText(ckycVal);
+            cs.endText();
+        }
+
         /* =========================================================
          * RIGHT COLUMN: ACCOUNT METADATA (X = 347.5)
          * • Account No.:        Y = 665 (Label Gray + Value SemiBold Black)
@@ -507,13 +524,23 @@ public class KotakNewTemplate implements BankPdfTemplate {
         }
     }
 
-    private void renderOpeningBalance(KotakCanvas cs, Fonts fonts) throws Exception {
+    private String getCkycNumber() {
+        if (stmt == null || stmt.details == null) return "";
+        if (stmt.details.ckycr != null && !stmt.details.ckycr.isBlank()) {
+            return stmt.details.ckycr.trim();
+        }
+        if (stmt.details.cykr != null && !stmt.details.cykr.isBlank()) {
+            return stmt.details.cykr.trim();
+        }
+        return "";
+    }
+
+    private void renderOpeningBalance(KotakCanvas cs, Fonts fonts, float y) throws Exception {
         Object[] r = TemplateUtils.formatBalanceAndRightAlignX(stmt.details.startingBalance, fonts.regular, 7.68f, RIGHT_BAL);
         String fAmt = (String) r[0];
         float x1 = (float) r[1];
         String[] values = { "-", "-", "Opening Balance", "-", "-", "-", fAmt };
         float[] x = { 39f, 70.18f, 119.19f, 274.66f, 415.51f, 484.56f, x1 };
-        final float y = 451.82f;
         for (int i = 0; i < x.length; i++) {
             cs.beginText();
             cs.appendRawCommands(String.format(Locale.US, "1 0 0 1 %.2f %.2f Tm\n", x[i], y));
@@ -525,8 +552,8 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.setLineWidth(0.5f);
         cs.setLineCapStyle(2);
         cs.setStrokingColor(0.62353f, 0.63137f, 0.64314f);
-        cs.moveTo(36f, 448.82f);
-        cs.lineTo(559f, 448.82f);
+        cs.moveTo(36f, y - 3f);
+        cs.lineTo(559f, y - 3f);
         cs.stroke();
     }
 

@@ -751,12 +751,18 @@ public class OcrProcessingService {
             }
         }
 
-        // 6. MICR & IFSC
+        // 6. MICR & IFSC & CKYC Number
         Matcher mMicr = Pattern.compile("(?i)MICR(?:\\s*Code)?\\s*[:\\-]?\\s*(\\d{9})").matcher(text);
         if (mMicr.find()) r.micr = mMicr.group(1).trim();
 
         Matcher mIfsc = Pattern.compile("(?i)IFSC(?:\\s*Code)?\\s*[:\\-]?\\s*([A-Z]{4}0[A-Z0-9]{6})").matcher(text);
         if (mIfsc.find()) r.ifsc = mIfsc.group(1).trim();
+
+        Matcher mCkyc = Pattern.compile("(?i)\\bCKYC\\s*(?:Number|No\\.?)?\\s*[:\\-]?\\s*([0-9xX*]{6,20})").matcher(text);
+        if (mCkyc.find()) {
+            r.ckycr = mCkyc.group(1).trim();
+            System.out.println("DEBUG: Kotak CKYC Number = " + r.ckycr);
+        }
 
         // 7. Customer Address
         boolean captureAddr = false;
@@ -768,7 +774,7 @@ public class OcrProcessingService {
                 continue;
             }
             if (captureAddr) {
-                if (trimmed.matches("(?i).*(MICR\\s*\\d|IFSC|Savings\\s+Account\\s+Transactions|#\\s+Date\\s+Description|Date\\s+Narration).*")) {
+                if (trimmed.matches("(?i).*(MICR\\s*\\d|IFSC|CKYC\\s*(?:Number|No\\.?)|Savings\\s+Account\\s+Transactions|#\\s+Date\\s+Description|Date\\s+Narration).*")) {
                     break;
                 }
                 // Filter out purely right-column lines

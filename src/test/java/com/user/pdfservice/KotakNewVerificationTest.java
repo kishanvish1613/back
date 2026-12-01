@@ -102,5 +102,57 @@ public class KotakNewVerificationTest {
             }
         }
     }
+
+    @Test
+    void testKotakNewCkycOcrAndPdfGeneration() throws Exception {
+        String sampleKotakText = """
+                Account Statement
+                01 Nov 2026 - 30 Nov 2026
+                Kishan Vishwakarma Account No. 9947281077
+                CRN xxxxxx478 Account Type Savings
+                Branch Bhopal - Hamedia Road
+                118
+                Semra Kala Purushottam Nagar B Account Status Active
+                Purushottam Nagar Semra Kala B Nominee Registered No
+                Bhopal - 462010
+                Madhya Pradesh - India Currency INDIAN RUPEE
+                MICR 462485007 IFSC Code KKBK0005891
+                CKYC Number xxxxxxxxxx6866
+                Savings Account Transactions
+                """;
+        com.user.pdfservice.ocr.OcrResult ocr = com.user.pdfservice.ocr.OcrProcessingService.process(sampleKotakText);
+        assertEquals("KOTAKNEW", ocr.bankName);
+        assertEquals("xxxxxxxxxx6866", ocr.ckycr);
+        assertFalse(ocr.address != null && ocr.address.contains("CKYC"), "Address should not contain CKYC line");
+
+        Statement stmt = createDummyKotakStatement(25);
+        stmt.details.fullName = "Kishan Vishwakarma";
+        stmt.details.name = "Kishan Vishwakarma";
+        stmt.details.crn = "xxxxxx478";
+        stmt.details.address = "118\nSemra Kala Purushottam Nagar B\nPurushottam Nagar Semra Kala B\nBhopal - 462010\nMadhya Pradesh - India";
+        stmt.details.micr = "462485007";
+        stmt.details.ifsc = "KKBK0005891";
+        stmt.details.ckycr = ocr.ckycr;
+        stmt.details.accountNumber = "9947281077";
+        stmt.details.accountType = "Savings";
+        stmt.details.branch = "Bhopal - Hamedia Road";
+        stmt.details.nomineeName = "No";
+
+        KotakNewTemplate template = new KotakNewTemplate();
+        byte[] pdfBytes = template.generate(stmt);
+        java.nio.file.Files.write(new java.io.File("target/kotak_ckyc_verified.pdf").toPath(), pdfBytes);
+
+        try (PDDocument doc = PDDocument.load(pdfBytes, "1234")) {
+            PDFTextStripper stripper = new PDFTextStripper();
+            stripper.setStartPage(1);
+            stripper.setEndPage(1);
+            String page1Text = stripper.getText(doc);
+            assertTrue(page1Text.contains("CKYC Number xxxxxxxxxx6866"), "Page 1 must render CKYC Number");
+
+            org.apache.pdfbox.rendering.PDFRenderer renderer = new org.apache.pdfbox.rendering.PDFRenderer(doc);
+            java.awt.image.BufferedImage bim = renderer.renderImageWithDPI(0, 150);
+            javax.imageio.ImageIO.write(bim, "PNG", new java.io.File("target/kotak_ckyc_p1.png"));
+        }
+    }
 }
 
