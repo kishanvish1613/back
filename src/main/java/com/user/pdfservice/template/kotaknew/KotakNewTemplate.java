@@ -41,6 +41,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
     private double CLOSING_BAL;
 
     private final String[] notices = new String[] {
+            "Keeping you informed matters to us. Stay updated on the features, fees and charges applicable to your account at www.kotak.bank.in/en/gsfc.html",
             "RBI mandates Positive Pay for high-value cheques from Jan 1, 2021. Customers must submit cheque details via Net/Mobile Banking or at the branch on the day of issuance or before handing it to the beneficiary. For more details, visit www.kotak.bank.in.",
             "From October 4, 2025, same-day cheque clearing will be implemented across all banks. Cheques will be credited or debited within a few hours of issuance.",
             "Complimentary insurance cover on Kotak Debit Cards (linked to Saving and Current accounts) will be discontinued w.e.f. July 20, 2025. All claims will be accepted until July 20, 2025, as per the existing process. Salary account holders may view their insurance covers under Debit Card Services in the Cards & FASTag section on the web portal. For any queries related to Debit Card insurance, write to dc.insurance@kotak.com or visit https://www.kotak.bank.in/en/personal-banking /cards/debit-cards/debit-card-services/insurnace-on-debit-card.html",
@@ -637,22 +638,12 @@ public class KotakNewTemplate implements BankPdfTemplate {
     public static List<String> wrapDescriptionLines(String text, BaseFont font, float fontSize, float maxWidth) {
         List<String> lines = new ArrayList<>();
         if (text == null || text.isBlank()) return lines;
-        List<String> tokens = new ArrayList<>();
-        for (String word : text.trim().split("\\s+")) {
-            if (word.isEmpty()) continue;
-            if (word.contains("/")) {
-                String[] parts = word.split("(?<=/)");
-                for (String p : parts) {
-                    if (!p.isEmpty()) tokens.add(p);
-                }
-            } else {
-                tokens.add(word);
-            }
-        }
+        String[] tokens = text.trim().split("\\s+");
 
         StringBuilder line = new StringBuilder();
         for (String token : tokens) {
-            String test = line.length() == 0 ? token : (line.toString().endsWith("/") ? line + token : line + " " + token);
+            if (token.isEmpty()) continue;
+            String test = line.length() == 0 ? token : line + " " + token;
             float width = font.getWidthPoint(test, fontSize);
             if (width <= maxWidth) {
                 line.setLength(0);
@@ -1241,20 +1232,20 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.setStrokingColor(0.62353f, 0.63137f, 0.64314f); // Gray Border
         cs.setNonStrokingColor(1f, 1f, 1f); // White Fill
         cs.setLineWidth(1.0f);
-        cs.moveTo(46.00f, 308.24f);
-        cs.lineTo(549.00f, 308.24f);
-        cs.curveTo(554.52f, 308.24f, 559.00f, 312.72f, 559.00f, 318.24f);
+        cs.moveTo(46.00f, 284.24f);
+        cs.lineTo(549.00f, 284.24f);
+        cs.curveTo(554.52f, 284.24f, 559.00f, 288.72f, 559.00f, 294.24f);
         cs.lineTo(559.00f, 702.00f);
         cs.curveTo(559.00f, 707.52f, 554.52f, 712.00f, 549.00f, 712.00f);
         cs.lineTo(46.00f, 712.00f);
         cs.curveTo(40.48f, 712.00f, 36.00f, 707.52f, 36.00f, 702.00f);
-        cs.lineTo(36.00f, 318.24f);
-        cs.curveTo(36.00f, 312.72f, 40.48f, 308.24f, 46.00f, 308.24f);
+        cs.lineTo(36.00f, 294.24f);
+        cs.curveTo(36.00f, 288.72f, 40.48f, 284.24f, 46.00f, 284.24f);
         cs.fillAndStroke();
         cs.restoreGraphicsState();
 
         /* =========================================================
-         * 3. 12 BULLET NOTICES -> Obj 34 (smask img7), Obj 35 (img8)
+         * 3. 13 BULLET NOTICES -> Obj 34 (smask img7), Obj 35 (img8)
          * ========================================================= */
         float curY = 692.32f;
         float textX = 68.53f;
@@ -1283,7 +1274,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
                 cs.endText();
                 curY -= lineH;
             }
-            float gap = (i == 9) ? largerGap : regularGap;
+            float gap = (i == 0 || i == 10) ? largerGap : regularGap;
             curY -= gap;
         }
 
@@ -1292,14 +1283,14 @@ public class KotakNewTemplate implements BankPdfTemplate {
          * ========================================================= */
         cs.saveGraphicsState();
         cs.setNonStrokingColor(0.92941f, 0.1098f, 0.14118f); // Kotak Red
-        cs.addRect(36f, 254.24f, 523f, 25f);
+        cs.addRect(36f, 230.24f, 523f, 25f);
         cs.fill();
         cs.restoreGraphicsState();
 
         cs.beginText();
         cs.setFont(fonts.regular, 12);
         cs.setNonStrokingColor(1f, 1f, 1f); // White
-        cs.appendRawCommands("1 0 0 1 228.27 261.74 Tm\n");
+        cs.appendRawCommands("1 0 0 1 228.27 237.74 Tm\n");
         cs.showText("Commonly Used Narrations");
         cs.endText();
 
@@ -1307,7 +1298,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
          * 5. NARRATIONS TABLE GRID (13 Rows x 2 Columns)
          * ========================================================= */
         float rowH = 13.68f;
-        float rowTop = 254.24f;
+        float rowTop = 230.24f;
 
         cs.saveGraphicsState();
         cs.setLineCapStyle(2);
@@ -1338,7 +1329,7 @@ public class KotakNewTemplate implements BankPdfTemplate {
                 new String[] {"NEFT - National Electronic Funds Transfer", "Sweep transfer from - Broken existing Term Deposit"}
         );
 
-        double textY2 = 243.56;
+        double textY2 = 219.56;
         for (String[] pair : transactionCodes) {
             // Left column abbreviation text
             cs.beginText();
@@ -1364,18 +1355,30 @@ public class KotakNewTemplate implements BankPdfTemplate {
         gs.setFillOpacity(1.0f);
         cs.setGState(gs);
 
-        // Link underline on Page 10 (under reach-us link)
+        // Link underline on Page 10 (under gsfc.html link)
+        String gsfcPrefix = "Keeping you informed matters to us. Stay updated on the features, fees and charges applicable to your account at ";
+        String gsfcUrl = "www.kotak.bank.in/en/gsfc.html";
+        float gsfcX1 = textX + fonts.regular.getWidthPoint(gsfcPrefix, fontSize);
+        float gsfcX2 = textX + fonts.regular.getWidthPoint(gsfcPrefix + gsfcUrl, fontSize);
         cs.saveGraphicsState();
         cs.setLineWidth(0.5f);
         cs.setStrokingColor(0f, 0f, 0f);
-        cs.moveTo(230.98f, 429.32f);
-        cs.lineTo(376.07f, 429.32f);
+        cs.moveTo(gsfcX1, 691.32f);
+        cs.lineTo(gsfcX2, 691.32f);
+        cs.moveTo(230.98f, 405.32f);
+        cs.lineTo(376.07f, 405.32f);
         cs.stroke();
         cs.restoreGraphicsState();
 
-        // Obj 37: Link Annotation on Page 10
+        // Obj 37: Link Annotations on Page 10
+        PdfAction actGsfc = new PdfAction("https://www.kotak.bank.in/en/gsfc.html");
+        PdfAnnotation annotGsfc = new PdfAnnotation(pc.writer(), gsfcX1, 692.32f, gsfcX2, 700f, actGsfc);
+        annotGsfc.put(PdfName.SUBTYPE, PdfName.LINK);
+        annotGsfc.put(PdfName.BORDER, new PdfBorderArray(0, 0, 0));
+        pc.writer().addAnnotation(annotGsfc);
+
         PdfAction act10 = new PdfAction("https://www.kotak.bank.in/en/reach-us.html");
-        PdfAnnotation annot10 = new PdfAnnotation(pc.writer(), 230.98f, 430.32f, 376.07f, 438f, act10);
+        PdfAnnotation annot10 = new PdfAnnotation(pc.writer(), 230.98f, 406.32f, 376.07f, 414f, act10);
         annot10.put(PdfName.SUBTYPE, PdfName.LINK);
         annot10.put(PdfName.BORDER, new PdfBorderArray(0, 0, 0));
         pc.writer().addAnnotation(annot10);

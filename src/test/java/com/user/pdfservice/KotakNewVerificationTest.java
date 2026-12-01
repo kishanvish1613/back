@@ -154,5 +154,37 @@ public class KotakNewVerificationTest {
             javax.imageio.ImageIO.write(bim, "PNG", new java.io.File("target/kotak_ckyc_p1.png"));
         }
     }
+
+    @Test
+    void testKotakNewDescriptionWrappingMatchesOriginal() throws Exception {
+        com.user.pdfservice.template.kotaknew.Fonts fonts = com.user.pdfservice.template.kotaknew.Fonts.load();
+        float maxW = 149.47f;
+        float sz = 7.68f;
+
+        assertEquals(
+                java.util.List.of("UPI/Burger", "Singh/YESB/598461551642/Payment from"),
+                KotakNewTemplate.wrapDescriptionLines("UPI/Burger Singh/YESB/598461551642/Payment from", fonts.regular, sz, maxW)
+        );
+        assertEquals(
+                java.util.List.of("UPI/Thakur", "Sahabcy/YESB/363536327400/Payment from"),
+                KotakNewTemplate.wrapDescriptionLines("UPI/Thakur Sahabcy/YESB/363536327400/Payment from", fonts.regular, sz, maxW)
+        );
+        assertEquals(
+                java.util.List.of("UPI/Devendra/YESB/690592691394/Payment", "from"),
+                KotakNewTemplate.wrapDescriptionLines("UPI/Devendra/YESB/690592691394/Payment from", fonts.regular, sz, maxW)
+        );
+        assertEquals(
+                java.util.List.of("UPI/ZUDIO A UNIT", "O/HDFC/418019968703/Payment from"),
+                KotakNewTemplate.wrapDescriptionLines("UPI/ZUDIO A UNIT O/HDFC/418019968703/Payment from", fonts.regular, sz, maxW)
+        );
+        assertEquals(
+                java.util.List.of("UPI/MCDONALDS/HDFC/784535794359/Payme", "nt from"),
+                KotakNewTemplate.wrapDescriptionLines("UPI/MCDONALDS/HDFC/784535794359/Payment from", fonts.regular, sz, maxW)
+        );
+        assertEquals(
+                java.util.List.of("UPI/8827726901ptye/SBIN/388703213405/Pay", "ment from"),
+                KotakNewTemplate.wrapDescriptionLines("UPI/8827726901ptye/SBIN/388703213405/Payment from", fonts.regular, sz, maxW)
+        );
+    }
 }
 
