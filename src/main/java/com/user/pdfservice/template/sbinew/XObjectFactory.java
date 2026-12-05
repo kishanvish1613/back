@@ -79,6 +79,32 @@ public final class XObjectFactory {
         return forms;
     }
 
+    /**
+     * SBINEW-only: creates Form XObjects with /FormType 1, identity /Matrix, and /FlateDecode
+     * compression matching genuine SBI (new layout) JasperReports/OpenPDF output.
+     */
+    public static Map<String, PDFormXObject> createCompressedRawForms(
+        PDDocument doc,
+        List<RawFormDef> defs
+    ) throws IOException {
+        Map<String, PDFormXObject> forms = new LinkedHashMap<>();
+
+        for (RawFormDef def : defs) {
+            PDFormXObject form = new PDFormXObject(doc);
+            form.setFormType(1);
+            form.setBBox(def.bbox());
+            form.setMatrix(new AffineTransform());
+
+            try (OutputStream out = form.getCOSObject().createOutputStream(COSName.FLATE_DECODE)) {
+                out.write(def.stream().getBytes(StandardCharsets.US_ASCII));
+            }
+
+            forms.put(def.name(), form);
+        }
+
+        return forms;
+    }
+
     public static void attachFormsToPage(
         PDPage page,
         Map<String, PDFormXObject> forms

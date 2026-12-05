@@ -5,6 +5,8 @@ import com.user.pdfservice.model.SampleStatements;
 import com.user.pdfservice.model.Statement;
 import com.user.pdfservice.model.entity.StatementRecord;
 import com.user.pdfservice.service.AdminService;
+import com.user.pdfservice.template.BankPdfTemplate;
+import com.user.pdfservice.template.TemplateRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,6 +22,8 @@ import org.springframework.web.bind.annotation.*;
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
@@ -84,8 +88,13 @@ public class PdfController {
       System.err.println(">>> [Audit] Warning: could not store statement record: " + ex.getMessage());
     }
 
-    // 🔒 If template handles its own encryption (e.g. BOI with exact JasperReports RC4 metadata), keep password
-    boolean templateHandlesEncryption = (statement.meta.template != null && (statement.meta.template.toString().equalsIgnoreCase("BOI") || statement.meta.template.toString().equalsIgnoreCase("SBINEW") || statement.meta.template.toString().equalsIgnoreCase("KOTAKNEW")));
+    // Each BankPdfTemplate owns its own PDF library, metadata, encryption and filename
+    com.user.pdfservice.template.BankPdfTemplate bankTemplate =
+        statement.meta != null && statement.meta.template != null
+            ? com.user.pdfservice.template.TemplateRegistry.get(statement.meta.template)
+            : null;
+
+    boolean templateHandlesEncryption = bankTemplate != null && bankTemplate.handlesOwnEncryption();
     String lockPassword = statement.meta.password;
     if (!templateHandlesEncryption) {
       statement.meta.password = "";
@@ -93,23 +102,15 @@ public class PdfController {
 
     byte[] pdf = PdfGenerator.generate(statement);
 
-    // Now apply our own encryption if a lock password was requested and template did not handle it
+    // Apply generic post-encryption only when the bank template does not handle its own encryption
     if (!templateHandlesEncryption && lockPassword != null && !lockPassword.isEmpty()) {
       System.out.println(">>> Encrypting PDF with password: " + lockPassword);
       pdf = encryptPdf(pdf, lockPassword);
     }
 
-    // Choose filename based on bank template
-    String templateStr = statement.meta != null && statement.meta.template != null ? statement.meta.template.toString() : "";
-    String filename;
-
-    if (templateStr.toUpperCase().startsWith("SBI")) {
-      filename = PdfGenerator.generateTimestampFilename();
-    } else if (templateStr.equalsIgnoreCase("KOTAKNEW") || templateStr.equalsIgnoreCase("KOTAK")) {
-      filename = buildKotakNewFilename(statement);
-    } else {
-      filename = PdfGenerator.generateTimestampFilename();
-    }
+    String filename = bankTemplate != null
+        ? bankTemplate.buildDownloadFilename(statement)
+        : PdfGenerator.generateTimestampFilename();
 
     System.out.println(">>> Generated filename: " + filename);
 
@@ -185,62 +186,19 @@ public class PdfController {
   }
 
   /**
-   * Build a KotakNew filename: AccountStatement_dd-MMM-yyyy_dd-MMM-yyyy.pdf
+   * Build an SBINEW filename: AccountStatement_ddMMyyyy_HHmmss.pdf
    */
-  private String buildKotakNewFilename(Statement stmt) {
-    String startStr = stmt.meta != null ? stmt.meta.statementPeriodStart : null;
-    String endStr = stmt.meta != null ? stmt.meta.statementPeriodEnd : null;
-
-    if ((startStr == null || startStr.trim().isEmpty()) && stmt.transactions != null && !stmt.transactions.isEmpty()) {
-      startStr = stmt.transactions.get(0).date;
-    }
-    if ((endStr == null || endStr.trim().isEmpty()) && stmt.transactions != null && !stmt.transactions.isEmpty()) {
-      endStr = stmt.transactions.get(stmt.transactions.size() - 1).date;
-    }
-
-    LocalDate start = parseDate(startStr);
-    LocalDate end = parseDate(endStr);
-    if (startStr == null && endStr != null) {
-      start = end;
-    } else if (endStr == null && startStr != null) {
-      end = start;
-    } else if (start.isAfter(end)) {
-      LocalDate tmp = start;
-      start = end;
-      end = tmp;
-    }
-
-    return "AccountStatement_" + start.format(DATE_FORMAT) + "_" + end.format(DATE_FORMAT) + ".pdf";
+  public static String buildSbiNewFilename() {
+    BankPdfTemplate tpl = TemplateRegistry.get(com.user.pdfservice.model.BankTemplate.SBINEW);
+    return tpl != null ? tpl.buildDownloadFilename(null) : PdfGenerator.generateTimestampFilename();
   }
 
-  private LocalDate parseDate(String dateStr) {
-    if (dateStr == null || dateStr.trim().isEmpty()) {
-      return LocalDate.now();
-    }
-    String s = dateStr.trim();
-    if (s.contains("T")) {
-      s = s.substring(0, s.indexOf('T')).trim();
-    }
-    String[] patterns = {
-      "yyyy-MM-dd",
-      "dd-MMM-yyyy",
-      "dd-MM-yyyy",
-      "dd/MM/yyyy",
-      "dd MMM yyyy",
-      "yyyy/MM/dd",
-      "dd.MM.yyyy",
-      "d-MMM-yyyy",
-      "d MMM yyyy",
-      "d/M/yyyy",
-      "d-M-yyyy"
-    };
-    for (String p : patterns) {
-      try {
-        DateTimeFormatter dtf = DateTimeFormatter.ofPattern(p, Locale.ENGLISH);
-        return LocalDate.parse(s, dtf);
-      } catch (Exception ignored) {
-      }
-    }
-    return LocalDate.now();
+  /**
+   * Compatibility delegate for KotakNew filename helper.
+   */
+  @SuppressWarnings("unused")
+  private String buildKotakNewFilename(Statement stmt) {
+    BankPdfTemplate tpl = TemplateRegistry.get(com.user.pdfservice.model.BankTemplate.KOTAKNEW);
+    return tpl != null ? tpl.buildDownloadFilename(stmt) : PdfGenerator.generateTimestampFilename();
   }
 }

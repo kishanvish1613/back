@@ -10,6 +10,42 @@ import com.openhtmltopdf.pdfboxout.PdfRendererBuilder.PdfAConformance;
 
 public class KotakTemplate implements BankPdfTemplate {
 
+    private static final java.time.format.DateTimeFormatter KOTAK_FILE_DATE =
+            java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy", java.util.Locale.ENGLISH);
+
+    @Override
+    public String buildDownloadFilename(Statement stmt) {
+        String startStr = stmt != null && stmt.meta != null ? stmt.meta.statementPeriodStart : null;
+        String endStr = stmt != null && stmt.meta != null ? stmt.meta.statementPeriodEnd : null;
+        if ((startStr == null || startStr.isBlank()) && stmt != null && stmt.transactions != null && !stmt.transactions.isEmpty()) {
+            startStr = stmt.transactions.get(0).date;
+        }
+        if ((endStr == null || endStr.isBlank()) && stmt != null && stmt.transactions != null && !stmt.transactions.isEmpty()) {
+            endStr = stmt.transactions.get(stmt.transactions.size() - 1).date;
+        }
+        java.time.LocalDate start = parseKotakDate(startStr);
+        java.time.LocalDate end = parseKotakDate(endStr);
+        if (start.isAfter(end)) {
+            java.time.LocalDate tmp = start;
+            start = end;
+            end = tmp;
+        }
+        return "AccountStatement_" + start.format(KOTAK_FILE_DATE) + "_" + end.format(KOTAK_FILE_DATE) + ".pdf";
+    }
+
+    private static java.time.LocalDate parseKotakDate(String dateStr) {
+        if (dateStr == null || dateStr.trim().isEmpty()) return java.time.LocalDate.now();
+        String s = dateStr.trim();
+        if (s.contains("T")) s = s.substring(0, s.indexOf('T')).trim();
+        for (String p : new String[]{"yyyy-MM-dd", "dd-MMM-yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "dd MMM yyyy"}) {
+            try {
+                return java.time.LocalDate.parse(s, java.time.format.DateTimeFormatter.ofPattern(p, java.util.Locale.ENGLISH));
+            } catch (Exception ignored) {
+            }
+        }
+        return java.time.LocalDate.now();
+    }
+
     @Override
     public byte[] generate(Statement stmt) throws Exception {
         sanitize(stmt);

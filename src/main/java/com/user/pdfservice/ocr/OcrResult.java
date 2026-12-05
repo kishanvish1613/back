@@ -45,6 +45,7 @@ public class OcrResult {
   public String monthlyAvgBalance;
   public String drawingPower;
   public String accountStatus;
+  public String currency;
   public String customerCareNo;
 
   public String rawText;

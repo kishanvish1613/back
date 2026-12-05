@@ -48,10 +48,10 @@ public class PageCursor {
         this.page = startPage;
         this.y = startY;
 
-        // Add font to first page
+        // Add font and OpenPDF/JasperReports page attributes to first page
         addFontToPage(page);
 
-        this.cs = new PDPageContentStream(doc, page, AppendMode.APPEND, false);
+        this.cs = new PDPageContentStream(doc, page, AppendMode.APPEND, true);
     }
 
     public PDPageContentStream cs() { return cs; }
@@ -130,6 +130,19 @@ public class PageCursor {
             page.setResources(resources);
         }
         resources.put(COSName.getPDFName("F1"), font);
+
+        org.apache.pdfbox.cos.COSDictionary pageDict = page.getCOSObject();
+        pageDict.setItem(COSName.getPDFName("Tabs"), COSName.getPDFName("S"));
+        org.apache.pdfbox.cos.COSDictionary groupDict = new org.apache.pdfbox.cos.COSDictionary();
+        groupDict.setItem(COSName.TYPE, COSName.getPDFName("Group"));
+        groupDict.setItem(COSName.S, COSName.getPDFName("Transparency"));
+        groupDict.setItem(COSName.CS, COSName.DEVICERGB);
+        pageDict.setItem(COSName.getPDFName("Group"), groupDict);
+
+        org.apache.pdfbox.cos.COSDictionary resDict = resources.getCOSObject();
+        org.apache.pdfbox.cos.COSDictionary csDict = new org.apache.pdfbox.cos.COSDictionary();
+        csDict.setItem(COSName.CS, COSName.DEVICERGB);
+        resDict.setItem(COSName.COLORSPACE, csDict);
     }
 
     private static void addLink(

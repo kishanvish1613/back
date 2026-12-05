@@ -1,9 +1,13 @@
 package com.user.pdfservice;
 
+import com.user.pdfservice.controller.PdfController;
 import com.user.pdfservice.model.Statement;
 import com.user.pdfservice.model.StatementMeta;
 import com.user.pdfservice.model.StatementUserDetails;
 import com.user.pdfservice.model.Transaction;
+import com.user.pdfservice.ocr.OcrProcessingService;
+import com.user.pdfservice.ocr.OcrResult;
+import com.user.pdfservice.service.PdfOcrService;
 import com.user.pdfservice.template.boi.BoiTemplate;
 import com.user.pdfservice.template.kotaknew.KotakNewTemplate;
 import com.user.pdfservice.template.sbinew.SbiNewTemplate;
@@ -14,10 +18,16 @@ import org.apache.pdfbox.pdmodel.PDDocumentInformation;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.PDEncryption;
+import org.apache.pdfbox.rendering.PDFRenderer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.File;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,9 +38,9 @@ import static org.junit.jupiter.api.Assertions.*;
 public class SbiNewMetadataCorrectionTest {
 
     private static final String EXPECTED_SBI_CREATOR =
-            "JasperReports Library version 6.21.2-8434a0bd7c3bbc37cbf916f2968d35e4b165821a";
+            "JasperReports Library version 7.0.7-072738a8";
     private static final String EXPECTED_SBI_PRODUCER =
-            "OpenPDF 1.3.32";
+            "OpenPDF 1.3.43";
     private static final float EXPECTED_PDF_VERSION = 1.5f;
     private static final float EXPECTED_PAGE_WIDTH = 595.0f;
     private static final float EXPECTED_PAGE_HEIGHT = 842.0f;
@@ -275,6 +285,21 @@ public class SbiNewMetadataCorrectionTest {
             COSDictionary cosEnc = enc.getCOSObject();
             assertNotNull(cosEnc.getItem(COSName.O), "[FAIL] Encryption /O key must be present");
             assertNotNull(cosEnc.getItem(COSName.U), "[FAIL] Encryption /U key must be present");
+
+            // 1.6 Structural assertions matching OpenPDF inspection (Page /Group, Fonts, Images, FlateDecode)
+            COSDictionary p0Dict = page0.getCOSObject();
+            COSDictionary groupDict = (COSDictionary) p0Dict.getDictionaryObject(COSName.getPDFName("Group"));
+            assertNotNull(groupDict, "Page /Group dictionary must be present");
+            assertEquals("Transparency", groupDict.getNameAsString(COSName.S));
+            assertEquals("DeviceRGB", groupDict.getNameAsString(COSName.CS));
+            assertEquals(COSName.FLATE_DECODE, page0.getContentStreams().next().getCOSObject().getItem(COSName.FILTER));
+            var res = page0.getResources();
+            assertTrue(res.getColorSpaceNames().iterator().hasNext());
+            assertEquals(1, java.util.stream.StreamSupport.stream(res.getFontNames().spliterator(), false).count());
+            var f1 = res.getFont(COSName.getPDFName("F1"));
+            assertEquals("Helvetica", f1.getName());
+            assertFalse(f1.isEmbedded());
+
             System.out.println("  [PASS] Non-strict fields verified (Page count=" + doc.getNumberOfPages()
                     + ", Size=" + sbiPdfBytes.length + " bytes, CreationDate="
                     + info.getCreationDate().getTime() + ")");
@@ -338,5 +363,127 @@ public class SbiNewMetadataCorrectionTest {
             assertEquals("OpenPDF 2.0.3", kotakProducer);
             System.out.println("  [PASS] Kotak New template retains its original metadata (unaffected by SBI changes)");
         }
+    }
+
+    @Test
+    @DisplayName("SBINEW Screenshot Keys, Filename, IST Metadata & Round-Trip OCR + Preview Render")
+    public void testSbiNewScreenshotKeysOcrFilenameAndPreview() throws Exception {
+        Statement stmt = new Statement();
+        StatementMeta meta = new StatementMeta();
+        meta.template = com.user.pdfservice.model.BankTemplate.SBINEW;
+        meta.statementPeriodStart = "2026-10-01T00:00:00Z";
+        meta.statementPeriodEnd = "2026-11-02T00:00:00Z";
+        meta.password = "44645704382";
+        stmt.meta = meta;
+
+        StatementUserDetails d = new StatementUserDetails();
+        d.fullName = "Ms. Laxmi  Gouswami";
+        d.email = "SONU2003GOSWAMI@GMAIL.COM";
+        d.address = "M N INDIRA SAHAYAT NAGAR,DIG BANGLA\nBERASIA ROAD,BHOPAL,Bhopal,463106";
+        d.branchLocation = "BHOPAL-462001";
+        d.branchAddress = "POST BOX NO.40, 7,HAMIDIA ROAD,BHOPAL-462001,BHOPAL, MADHYA PRADESH";
+        d.branchCode = "1201";
+        d.branch = "HAMIDIA ROAD";
+        d.branchEmail = "sbi.01201@sbi.co.in";
+        d.branchPhoneNo = "8989791853";
+        d.customerRelNo = "92289909261";
+        d.accountNumber = "44645704382";
+        d.accountType = "LOTUS SAVING  BANK-ADHAR- CHQ";
+        d.ifsc = "SBIN0001201";
+        d.currency = "INR";
+        d.accountStatus = "OPEN";
+        d.ckycr = "30006754613967";
+        d.micr = "462002026";
+        d.nomineeName = "XXXXXXXXXXXX";
+        d.startingBalance = 256.40;
+        d.unclearedAmount = "0.00";
+        d.modBal = "0.00";
+        d.lien = "0.0";
+        d.limit = "0.00";
+        d.monthlyAvgBalance = "0.00";
+        d.interestRate = "2.50 % p.a.";
+        d.drawingPower = "0.00";
+        d.accountOpenDate = "14/11/2025";
+        stmt.details = d;
+
+        List<Transaction> txns = new ArrayList<>();
+        Transaction t1 = new Transaction();
+        t1.date = "2026-11-02T00:00:00Z";
+        t1.description = "UPI/CR/123456789012/Test Transfer";
+        t1.reference = "-";
+        t1.credit = 0.0;
+        t1.debit = 0.0;
+        t1.balance = 256.40;
+        txns.add(t1);
+        stmt.transactions = txns;
+
+        String filename = PdfController.buildSbiNewFilename();
+        assertTrue(filename.matches("AccountStatement_\\d{8}_\\d{6}\\.pdf"),
+                "SBINEW filename must match AccountStatement_ddMMyyyy_HHmmss.pdf, got: " + filename);
+
+        SbiNewTemplate template = new SbiNewTemplate();
+        byte[] pdfBytes = template.generate(stmt);
+        assertNotNull(pdfBytes);
+
+        // Save preview PDF and render Page 1 at 150 DPI for visual inspection
+        File outPdf = new File("target/sbinew_preview.pdf");
+        java.nio.file.Files.write(outPdf.toPath(), pdfBytes);
+
+        try (PDDocument doc = PDDocument.load(pdfBytes, "44645704382")) {
+            PDDocumentInformation info = doc.getDocumentInformation();
+            assertEquals("JasperReports Library version 7.0.7-072738a8", info.getCreator());
+            assertEquals("OpenPDF 1.3.43", info.getProducer());
+            assertEquals(1.5f, doc.getVersion(), 0.01f);
+            assertNotNull(info.getCreationDate());
+            assertNull(info.getModificationDate(), "SBINEW should not have ModDate");
+            assertEquals(TimeZone.getTimeZone("Asia/Kolkata").getRawOffset(),
+                    info.getCreationDate().getTimeZone().getRawOffset());
+
+            PDEncryption enc = doc.getEncryption();
+            assertNotNull(enc);
+            assertEquals(1, enc.getVersion());
+            assertEquals(2, enc.getRevision());
+            assertEquals(40, enc.getLength());
+            assertTrue(enc.isEncryptMetaData());
+
+            PDFRenderer renderer = new PDFRenderer(doc);
+            BufferedImage page1 = renderer.renderImageWithDPI(0, 150);
+            ImageIO.write(page1, "png", new File("target/sbinew_p1_preview.png"));
+        }
+
+        // Round-trip OCR via PdfOcrService + OcrProcessingService
+        PdfOcrService ocrService = new PdfOcrService();
+        String extracted = ocrService.extractTextFromPdf(pdfBytes, "44645704382");
+        OcrResult ocr = OcrProcessingService.process(extracted);
+
+        assertEquals("SBINEW", ocr.bankName);
+        assertEquals("Ms. Laxmi Gouswami", ocr.name);
+        assertEquals("SONU2003GOSWAMI@GMAIL.COM", ocr.email);
+        assertTrue(ocr.address.contains("BERASIA ROAD,BHOPAL,Bhopal,463106"), "Customer address mismatch: " + ocr.address);
+        assertFalse(ocr.address.contains("POST BOX NO.40"), "Customer address leaked branch address: " + ocr.address);
+        assertEquals("02-11-2026", ocr.statementPeriodEnd);
+        assertEquals("BHOPAL-462001", ocr.branchLocation);
+        assertTrue(ocr.branchAddress.contains("POST BOX NO.40"), "Branch address mismatch: " + ocr.branchAddress);
+        assertEquals("1201", ocr.branchCode);
+        assertEquals("HAMIDIA ROAD", ocr.branch);
+        assertEquals("sbi.01201@sbi.co.in", ocr.branchEmail);
+        assertEquals("8989791853", ocr.branchPhoneNo);
+        assertEquals("92289909261", ocr.customerRelNo);
+        assertEquals("44645704382", ocr.accountNumber);
+        assertEquals("LOTUS SAVING BANK-ADHAR- CHQ", ocr.accountType);
+        assertEquals("SBIN0001201", ocr.ifsc);
+        assertEquals("INR", ocr.currency);
+        assertEquals("OPEN", ocr.accountStatus);
+        assertEquals("30006754613967", ocr.ckycr);
+        assertEquals("462002026", ocr.micr);
+        assertEquals("XXXXXXXXXXXX", ocr.nomineeName);
+        assertEquals("0.00", ocr.unclearedAmount);
+        assertEquals("0.00", ocr.modBal);
+        assertEquals("0.0", ocr.lien);
+        assertEquals("0.00", ocr.limit);
+        assertEquals("0.00", ocr.monthlyAvgBalance);
+        assertEquals("2.50 % p.a.", ocr.interestRate);
+        assertEquals("0.00", ocr.drawingPower);
+        assertEquals("14/11/2025", ocr.accountOpenDate);
     }
 }

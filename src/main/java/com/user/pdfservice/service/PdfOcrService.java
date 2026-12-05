@@ -79,6 +79,21 @@ public class PdfOcrService {
                 directText = headerText + "\n--- LAST PAGE ---\n" + lastPageText;
             }
             if (directText != null && directText.trim().length() > 50) {
+                if (directText.contains("State Bank of India")
+                        && directText.contains("Date of Statement")
+                        && directText.contains("Clear Balance")) {
+                    try {
+                        org.apache.pdfbox.text.PDFTextStripperByArea areaStripper = new org.apache.pdfbox.text.PDFTextStripperByArea();
+                        areaStripper.setSortByPosition(true);
+                        areaStripper.addRegion("leftHeader", new java.awt.Rectangle(0, 80, 315, 385));
+                        areaStripper.addRegion("rightHeader", new java.awt.Rectangle(315, 80, 280, 385));
+                        areaStripper.extractRegions(document.getPage(0));
+                        directText = "[SBINEW_LEFT]\n" + areaStripper.getTextForRegion("leftHeader")
+                                + "\n[SBINEW_RIGHT]\n" + areaStripper.getTextForRegion("rightHeader")
+                                + "\n[SBINEW_BODY]\n" + directText;
+                    } catch (Exception ignored) {
+                    }
+                }
                 return directText;
             }
 

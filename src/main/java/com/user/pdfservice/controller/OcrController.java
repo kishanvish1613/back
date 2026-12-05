@@ -37,7 +37,8 @@ public class OcrController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<OcrResponse> ocrPdf(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "password", required = false) String password) throws Exception {
+            @RequestParam(value = "password", required = false) String password,
+            @RequestParam(value = "template", required = false) String template) throws Exception {
 
         System.out.println(">>> Processing OCR for file: " + file.getOriginalFilename());
         System.out.println(">>> File size: " + file.getBytes().length + " bytes");
@@ -64,7 +65,7 @@ public class OcrController {
 
             System.out.println(">>> Text extraction completed - " + text.length() + " characters extracted");
 
-            OcrResult result = OcrProcessingService.process(text);
+            OcrResult result = OcrProcessingService.process(text, template);
             result.rawText = ""; // clear raw text for response size
             OcrResponse r = OcrResponse.success(result);
 

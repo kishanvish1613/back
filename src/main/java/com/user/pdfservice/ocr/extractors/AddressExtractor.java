@@ -112,17 +112,18 @@ public class AddressExtractor {
         String normalized = text.replace("\r\n", "\n").replace("\r", "\n");
 
         Pattern p = Pattern.compile(
-                "(?is)Joint\\s+Holder.*?\\R(.*?)\\s*(?=MICR\\s*Code|Scheme\\s*:|Statement\\s+of\\s+Axis)");
+                "(?is)Joint\\s+Holder.*?\\R(.*?)\\s*(?=Nominee\\s*Registered|Registered\\s*Mobile|Scheme\\s*:|Statement\\s+of\\s+Axis)");
         Matcher m = p.matcher(normalized);
         if (m.find()) {
             String block = m.group(1).trim();
             block = block.replaceAll("(?i)Customer\\s*ID\\s*[:\\-]?\\s*\\d+", "");
             block = block.replaceAll("(?i)IFSC\\s*Code\\s*[:\\-]?\\s*[A-Z0-9]+", "");
             block = block.replaceAll("(?i)MICR\\s*Code\\s*[:\\-]?\\s*\\d+", "");
-            block = block.replaceAll("(?i)Nominee\\s*Registered\\s*[:\\-]?[A-Za-z]+", "");
-            block = block.replaceAll("(?i)Registered\\s*Mobile\\s*(?:No\\.?)?\\s*[:\\-]?[0-9xX]+", "");
-            block = block.replaceAll("(?i)Registered\\s*Email\\s*(?:ID)?\\s*[:\\-]?[^\\s]+", "");
-            block = block.replaceAll("(?i)PAN\\s*[:\\-]?[A-Z0-9]+", "");
+            block = block.replaceAll("(?i)Nominee\\s*Registered\\s*[:\\-]?\\s*[A-Za-z]+", "");
+            block = block.replaceAll("(?i)Nominee\\s*Name\\s*[:\\-]?[^\\r\\n]+", "");
+            block = block.replaceAll("(?i)Registered\\s*Mobile\\s*(?:No\\.?)?\\s*[:\\-]?\\s*[0-9xX]+", "");
+            block = block.replaceAll("(?i)Registered\\s*Email\\s*(?:ID)?\\s*[:\\-]?\\s*[^\\s]+", "");
+            block = block.replaceAll("(?i)PAN\\s*[:\\-]?\\s*[A-Z0-9]+", "");
             return clean(block);
         }
         return null;

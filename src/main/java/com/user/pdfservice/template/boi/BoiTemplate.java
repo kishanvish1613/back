@@ -28,6 +28,11 @@ import java.util.*;
 @SuppressWarnings("deprecation")
 public class BoiTemplate implements BankPdfTemplate {
 
+    @Override
+    public boolean handlesOwnEncryption() {
+        return true;
+    }
+
     private static final float PAGE_W = 792.00f;
     private static final float PAGE_H = 842.00f;
 

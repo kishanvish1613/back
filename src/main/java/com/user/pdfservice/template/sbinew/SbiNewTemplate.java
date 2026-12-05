@@ -1,16 +1,30 @@
 package com.user.pdfservice.template.sbinew;
 
+import com.lowagie.text.Document;
+import com.lowagie.text.Image;
+import com.lowagie.text.Rectangle;
+import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PRStream;
+import com.lowagie.text.pdf.PdfContentByte;
+import com.lowagie.text.pdf.PdfDate;
+import com.lowagie.text.pdf.PdfDictionary;
+import com.lowagie.text.pdf.PdfName;
+import com.lowagie.text.pdf.PdfReader;
+import com.lowagie.text.pdf.PdfString;
+import com.lowagie.text.pdf.PdfTemplate;
+import com.lowagie.text.pdf.PdfTransparencyGroup;
+import com.lowagie.text.pdf.PdfWriter;
 import com.user.pdfservice.model.Statement;
 import com.user.pdfservice.model.Transaction;
 import com.user.pdfservice.template.BankPdfTemplate;
-import com.user.pdfservice.template.sbinew.XObjectFactory.RawFormDef;
 
-import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -20,31 +34,23 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import org.apache.pdfbox.cos.COSDictionary;
-import org.apache.pdfbox.cos.COSName;
-import org.apache.pdfbox.pdmodel.*;
-import org.apache.pdfbox.pdmodel.common.PDRectangle;
-import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
-import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.PDFont;
-import org.apache.pdfbox.pdmodel.graphics.PDXObject;
-import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
-import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
-import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
-
-@SuppressWarnings("deprecation")
 public class SbiNewTemplate implements BankPdfTemplate {
 
-    private Map<String, BufferedImage> extractedImages = new LinkedHashMap<>();
-    private final PDType1Font font = PDType1Font.HELVETICA;
-    private Statement stmt;
-    private PageCursor pc;
-    private PDPageContentStream cs;
+    @Override
+    public boolean handlesOwnEncryption() {
+        return true;
+    }
 
-    private Map<String, PDImageXObject> cachedXObjects = new HashMap<>();
+    @Override
+    public String buildDownloadFilename(Statement stmt) {
+        java.time.ZonedDateTime nowIst = java.time.ZonedDateTime.now(ZoneId.of("Asia/Kolkata"));
+        return "AccountStatement_" + nowIst.format(DateTimeFormatter.ofPattern("ddMMyyyy_HHmmss", Locale.ENGLISH)) + ".pdf";
+    }
 
     private static final float LINE_GAP = 9.31f;
     private static final float TEXT_TOP_PADDING = 10.5f;
@@ -60,35 +66,18 @@ public class SbiNewTemplate implements BankPdfTemplate {
     private static final float W_DEBIT_COL = 80f;
 
     private static final float X_CREDIT_COL = 410f;
-    private static final float W_CREDIT_COL = 80f;
+    static final float W_CREDIT_COL = 80f;
 
     private static final float X_BALANCE_COL = 490f;
     private static final float W_BALANCE_COL = 85f;
 
-    private static final float PAGE1_TXN_Y = 315f;
     private static final float PAGE_TXN_Y = 785f;
 
     private static final int MAX_NARRATION_LINES = 6;
     private static final int MAX_ADDRESS_LINE_LENGTH = 35;   // characters per line before wrapping
 
-    record Column(float x, float width) {}
+    private static final Pattern ASSIGNED_XOBJECT_PATTERN = Pattern.compile("(/Xf\\d+|/img\\d+)\\s+Do");
 
-    static final Column[] COLS = {
-            new Column(20f, 55f),
-            new Column(75f, 55f),
-            new Column(130f, 150f),
-            new Column(280f, 50f),
-            new Column(330f, 80f),
-            new Column(410f, 80f),
-            new Column(490f, 85f),
-    };
-
-    // ======================== NEW HELPER METHOD ========================
-    /**
-     * Splits a long address string into multiple lines, each no longer than maxChars.
-     * It first splits on existing newlines, then for each piece longer than maxChars,
-     * it breaks at commas to keep sub‑lines within the limit.
-     */
     private static List<String> wrapAddress(String address, int maxChars) {
         if (address == null) address = "";
         List<String> finalLines = new ArrayList<>();
@@ -99,7 +88,6 @@ public class SbiNewTemplate implements BankPdfTemplate {
             if (line.length() <= maxChars) {
                 finalLines.add(line);
             } else {
-                // break at commas, reassemble into sub‑lines ≤ maxChars
                 String[] parts = line.split(",");
                 StringBuilder current = new StringBuilder();
                 for (String part : parts) {
@@ -116,59 +104,90 @@ public class SbiNewTemplate implements BankPdfTemplate {
                 if (current.length() > 0) finalLines.add(current.toString().trim());
             }
         }
-        // remove any blank lines that might have slipped through
         return finalLines.stream().filter(l -> !l.isBlank()).collect(Collectors.toList());
     }
-    // ====================================================================
+
+    private Statement stmt;
+    private Document doc;
+    private PdfWriter writer;
+    private PdfContentByte cb;
+    private BaseFont font;
+    private final Map<String, PdfTemplate> sharedForms = new HashMap<>();
+    private final Map<String, String> sharedFormNames = new HashMap<>();
 
     @Override
     public byte[] generate(Statement statement) {
         this.stmt = statement;
-
+        this.sharedForms.clear();
+        this.sharedFormNames.clear();
         final int[] pageNo = {1};
 
-        try (PDDocument doc = new PDDocument()) {
-            // If password protection is requested, it will be applied before saving
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            this.doc = new Document(new Rectangle(595f, 842f), 0f, 0f, 0f, 0f);
+            this.writer = PdfWriter.getInstance(doc, out);
 
-            PDDocumentInformation info = new PDDocumentInformation();
-            info.setProducer("OpenPDF 1.3.32");
-            info.setCreator("JasperReports Library version 6.21.2-8434a0bd7c3bbc37cbf916f2968d35e4b165821a");
-            Calendar now = Calendar.getInstance();
-            info.setCreationDate(now);
-            doc.setDocumentInformation(info);
-            doc.setVersion(1.5f);
+            writer.setPdfVersion(PdfWriter.VERSION_1_5);
+            writer.setDefaultColorspace(PdfName.CS, PdfName.DEVICERGB);
 
+            String userPassword = (stmt.meta != null && stmt.meta.password != null && !stmt.meta.password.trim().isEmpty())
+                    ? stmt.meta.password.trim()
+                    : (stmt.details != null && stmt.details.accountNumber != null && !stmt.details.accountNumber.trim().isEmpty())
+                            ? stmt.details.accountNumber.trim()
+                            : (stmt.details != null && stmt.details.customerRelNo != null && !stmt.details.customerRelNo.trim().isEmpty())
+                                    ? stmt.details.customerRelNo.trim()
+                                    : "1234";
 
+            byte[] pwdBytes = userPassword.getBytes(StandardCharsets.UTF_8);
+            // Enforce strict 40-bit RC4 (Algorithm 1, Revision 2) with <owner, user> matching JasperReports / OpenPDF
+            int permissions = PdfWriter.AllowPrinting | PdfWriter.AllowCopy | PdfWriter.AllowModifyAnnotations;
+            writer.setEncryption(pwdBytes, pwdBytes, permissions, PdfWriter.STANDARD_ENCRYPTION_40);
+            writer.addViewerPreference(PdfName.PRINTSCALING, PdfName.APPDEFAULT);
 
-            PDDocument original = PDDocument.load(new File("sbinew.pdf"));
-            extractImagesFromPage(original, 2, extractedImages);
-            for (Map.Entry<String, BufferedImage> entry : extractedImages.entrySet()) {
-                PDImageXObject ximg = LosslessFactory.createFromImage(doc, entry.getValue());
-                cachedXObjects.put(entry.getKey(), ximg);
+            doc.open();
+            writer.setPageEmpty(false);
+            applyTransparencyGroup();
+
+            PdfDictionary info = writer.getInfo();
+            info.put(PdfName.PRODUCER, new PdfString("OpenPDF 1.3.43"));
+            info.put(PdfName.CREATOR, new PdfString("JasperReports Library version 7.0.7-072738a8"));
+            Calendar now = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata"));
+            info.put(PdfName.CREATIONDATE, new PdfDate(now));
+            info.remove(PdfName.MODDATE);
+
+            this.font = BaseFont.createFont(BaseFont.HELVETICA, BaseFont.WINANSI, BaseFont.NOT_EMBEDDED);
+            this.cb = writer.getDirectContent();
+            registerHelveticaOnCurrentPage();
+
+            Map<String, String> p1XObjMap = attachPage1FormXObjects();
+
+            String template = remapXObjectNames(load("/sbinewstreams/sbinew_headerinfo.pdfops"), p1XObjMap);
+            String displayName = !isBlank(stmt.details.name)
+                    ? stmt.details.name.trim()
+                    : (!isBlank(stmt.details.fullName) ? stmt.details.fullName.trim() : "");
+            String ifscVal = stmt.details.ifsc != null ? stmt.details.ifsc.trim() : "";
+            String branchCode = !isBlank(stmt.details.branchCode)
+                    ? stmt.details.branchCode.trim()
+                    : (ifscVal.length() > 6 ? ifscVal.substring(6).replaceFirst("^0+", "") : "");
+            if (branchCode.isEmpty() && ifscVal.length() > 6) {
+                branchCode = ifscVal.substring(6);
             }
-            original.close();
+            String branchEmail = !isBlank(stmt.details.branchEmail)
+                    ? stmt.details.branchEmail.trim()
+                    : (!branchCode.isEmpty()
+                        ? "sbi." + (branchCode.length() < 5 ? "0".repeat(5 - branchCode.length()) + branchCode : branchCode) + "@sbi.co.in"
+                        : "");
+            String branchName = !isBlank(stmt.details.branch) ? stmt.details.branch.trim() : "";
+            String branchSubtitle = !isBlank(stmt.details.branchLocation) ? stmt.details.branchLocation.trim() : branchName;
+            String accountTypeVal = !isBlank(stmt.details.accountType) ? stmt.details.accountType.trim() : "Savings Account";
+            float productWidth = safeStringWidth(font, accountTypeVal, 10f);
+            String productFont = productWidth > 135f
+                    ? String.format(Locale.ROOT, "%.2f", Math.max(6.5f, 10f * (135f / productWidth)))
+                    : "10";
+            String accountOpenDateVal = formatOpenDate(stmt.details.accountOpenDate);
 
-            PDRectangle A4_EXACT = new PDRectangle(595f, 842f);
-            PDPage page = new PDPage(A4_EXACT);
-            doc.addPage(page);
-
-            PDResources pageRes = page.getResources();
-            if (pageRes == null) {
-                pageRes = new PDResources();
-                page.setResources(pageRes);
-            }
-            pageRes.put(COSName.getPDFName("F1"), font);
-
-            attachPage1FormXObjects(doc, page);
-
-            pc = new PageCursor(doc, font, page, 0f, cachedXObjects);
-            cs = pc.cs();
-
-            String template = load("/sbinewstreams/headerinfo.pdfops");
-            String branchCode = stmt.details.ifsc.substring(6);
-
-            float name_right_edge = 485.18f + (font.getStringWidth("Ved Prakash Patel") / 1000f) * 10f;
-            float name_x = AlignXtoRight(stmt.details.name, font, name_right_edge, 10f);
+            float name_right_edge = 485.18f + font.getWidthPoint("Ved Prakash Patel", 10f);
+            float name_x = AlignXtoRight(displayName, font, name_right_edge, 10f);
 
             // ----- Branch address wrapped to max 35 chars per line (first 3 lines used) -----
             String branchAddressRaw = stmt.details.branchAddress != null
@@ -206,33 +225,47 @@ public class SbiNewTemplate implements BankPdfTemplate {
             }
 
             Map<String, Object> fields = Map.ofEntries(
-                    Map.entry("NAME", stmt.details.name),
+                    Map.entry("NAME", displayName),
                     Map.entry("NAME_X", name_x),
-                    Map.entry("ACCOUNT_NO", stmt.details.accountNumber),
-                    Map.entry("IFSC", stmt.details.ifsc),
-                    Map.entry("MICR", stmt.details.micr),
-                    Map.entry("CIF", stmt.details.customerRelNo),
-                    Map.entry("BRANCH_NAME", stmt.details.branch),
-                    Map.entry("BRANCH_PHONE", stmt.details.branchPhoneNo),
+                    Map.entry("ACCOUNT_NO", valOrDefault(stmt.details.accountNumber, "")),
+                    Map.entry("IFSC", ifscVal),
+                    Map.entry("MICR", valOrDefault(stmt.details.micr, "")),
+                    Map.entry("CIF", valOrDefault(stmt.details.customerRelNo, "")),
+                    Map.entry("BRANCH_NAME", branchName),
+                    Map.entry("BRANCH_SUBTITLE", branchSubtitle),
+                    Map.entry("BRANCH_PHONE", valOrDefault(stmt.details.branchPhoneNo, "")),
                     Map.entry("BRANCH_CODE", branchCode),
+                    Map.entry("BRANCH_EMAIL", branchEmail),
                     Map.entry("OPENING_BAL", formatIndianAmount(closingBal) + "CR"),
+                    Map.entry("UNCLEARED_AMOUNT", valOrDefault(stmt.details.unclearedAmount, "0.00")),
+                    Map.entry("MOD_BAL", valOrDefault(stmt.details.modBal, "0.00")),
+                    Map.entry("LIEN", valOrDefault(stmt.details.lien, "0.0")),
+                    Map.entry("LIMIT", valOrDefault(stmt.details.limit, "0.00")),
+                    Map.entry("MONTHLY_AVG_BAL", valOrDefault(stmt.details.monthlyAvgBalance, "0.00")),
+                    Map.entry("INTEREST_RATE", valOrDefault(stmt.details.interestRate, "2.50 % p.a.")),
+                    Map.entry("DRAWING_POWER", valOrDefault(stmt.details.drawingPower, "0.00")),
+                    Map.entry("ACCOUNT_OPEN_DATE", accountOpenDateVal),
                     Map.entry("BADDRFONT", baddrWrapped.size() == 3 ? "8.5" : "10"),
-                    Map.entry("EMAIL", stmt.details.email == null ? "test@gmail.com" : stmt.details.email),
+                    Map.entry("EMAIL", !isBlank(stmt.details.email) ? stmt.details.email.trim() : "test@gmail.com"),
                     Map.entry("ADDRSTREAM", sb.toString()),
                     Map.entry("BADDRL1", baddr1),
                     Map.entry("BADDRL2", baddr2),
                     Map.entry("BADDRL3", baddr3),
                     Map.entry("END_DATE", formatIsoInstantDate(stmt.meta.statementPeriodEnd)),
                     Map.entry("START_DATE", formatIsoInstantDate(stmt.meta.statementPeriodStart)),
-                    Map.entry("CKYCR", stmt.details.ckycr != null ? stmt.details.ckycr : "Not Available"),
-                    Map.entry("ACCOUNT_TYPE", stmt.details.accountType != null ? stmt.details.accountType : "Savings Account"),
+                    Map.entry("CKYCR", valOrDefault(stmt.details.ckycr, "Not Available")),
+                    Map.entry("ACCOUNT_TYPE", accountTypeVal),
+                    Map.entry("PRODUCT_FONT", productFont),
+                    Map.entry("CURRENCY", valOrDefault(stmt.details.currency, "INR")),
+                    Map.entry("ACCOUNT_STATUS", valOrDefault(stmt.details.accountStatus, "OPEN")),
+                    Map.entry("NOMINEE_NAME", valOrDefault(stmt.details.nomineeName, "XXXXXXXXXXXX")),
                     Map.entry("GEN_DATE", formatCurrentDate())
             );
 
             String rendered = renderPdfOps(template, fields);
-            cs.appendRawCommands(rendered + "\n");
+            appendRaw(rendered + "\n");
 
-            drawTableHeader(pc, true);
+            drawTableHeader(true, p1XObjMap);
 
             float y = 315f;
             for (Transaction tx : stmt.transactions) {
@@ -252,57 +285,81 @@ public class SbiNewTemplate implements BankPdfTemplate {
             }
             y = drawTableFooterAt(y);
             y -= 47f;
-            drawStatementSummaryAt(pc, y, pageNo);
+            drawStatementSummaryAt(y, pageNo);
             drawPageNo(pageNo);
-            cs.close();
 
-            // Configure Catalog to match JasperReports / OpenPDF output
-            COSDictionary catalogDict = doc.getDocumentCatalog().getCOSObject();
-            catalogDict.removeItem(COSName.VERSION);
-            catalogDict.removeItem(COSName.getPDFName("Trapped"));
-            COSDictionary vp = new COSDictionary();
-            vp.setName(COSName.getPDFName("PrintScaling"), "AppDefault");
-            catalogDict.setItem(COSName.VIEWER_PREFERENCES, vp);
-
-            // Encryption: Enforce strict 40-bit RC4 (Revision 2, Algorithm 1) with P = -64 matching original SBI JasperReports output
-            doc.getDocument().setVersion(1.5f);
-            String userPassword = (stmt.meta != null && stmt.meta.password != null && !stmt.meta.password.trim().isEmpty())
-                    ? stmt.meta.password.trim()
-                    : (stmt.details != null && stmt.details.accountNumber != null && !stmt.details.accountNumber.trim().isEmpty())
-                            ? stmt.details.accountNumber.trim()
-                            : (stmt.details != null && stmt.details.customerRelNo != null && !stmt.details.customerRelNo.trim().isEmpty())
-                                    ? stmt.details.customerRelNo.trim()
-                                    : "1234";
-
-            AccessPermission ap = new AccessPermission();
-            ap.setCanPrint(true);
-            ap.setCanExtractContent(true);
-            ap.setCanModifyAnnotations(true);
-            ap.setCanModify(false);
-            ap.setCanFillInForm(false);
-            ap.setCanExtractForAccessibility(false);
-            ap.setCanAssembleDocument(false);
-            ap.setCanPrintFaithful(false);
-            // In JasperReports / SBI statements, owner password equals user password so <owner, user> is authenticated
-            StandardProtectionPolicy policy = new StandardProtectionPolicy(
-                    userPassword, userPassword, ap);
-            policy.setEncryptionKeyLength(40);
-            policy.setPreferAES(false);
-            doc.protect(policy);
-            // In standard V=1 / R=2 RC4 encryption, EncryptMetadata is not present in original PDF
-            doc.getEncryption().getCOSObject().removeItem(COSName.getPDFName("EncryptMetadata"));
-
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            doc.save(out);
+            doc.close();
             return out.toByteArray();
         } catch (Exception e) {
             throw new RuntimeException("PDF generation failed", e);
         }
     }
 
-    // ---------- Helpers that use pageNo ----------
+    private void applyTransparencyGroup() {
+        PdfTransparencyGroup transparencyGroup = new PdfTransparencyGroup();
+        transparencyGroup.put(PdfName.TYPE, PdfName.GROUP);
+        transparencyGroup.put(PdfName.CS, PdfName.DEVICERGB);
+        writer.setGroup(transparencyGroup);
+    }
 
-    private void drawPageNo(int[] pageNo) throws IOException {
+    private void registerHelveticaOnCurrentPage() {
+        int savedLen = cb.getInternalBuffer().size();
+        cb.setFontAndSize(font, 10f);
+        cb.getInternalBuffer().setSize(savedLen);
+    }
+
+    private void appendRaw(String rawOps) {
+        cb.getInternalBuffer().append(rawOps.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private void startNewPage() {
+        doc.newPage();
+        writer.setPageEmpty(false);
+        applyTransparencyGroup();
+        this.cb = writer.getDirectContent();
+        registerHelveticaOnCurrentPage();
+    }
+
+    private String attachTemplateViaPublicApi(PdfContentByte target, PdfTemplate tpl) {
+        int savedLen = target.getInternalBuffer().size();
+        target.addTemplate(tpl, 0f, 0f);
+        byte[] full = target.getInternalBuffer().toByteArray();
+        String addedSlice = new String(full, savedLen, full.length - savedLen, StandardCharsets.US_ASCII);
+        target.getInternalBuffer().setSize(savedLen);
+        Matcher m = ASSIGNED_XOBJECT_PATTERN.matcher(addedSlice);
+        if (!m.find()) {
+            throw new IllegalStateException("Could not determine iText template name from: " + addedSlice);
+        }
+        return m.group(1);
+    }
+
+    private String attachImageViaPublicApi(PdfContentByte target, Image img) throws Exception {
+        int savedLen = target.getInternalBuffer().size();
+        target.addImage(img, 1f, 0f, 0f, 1f, 0f, 0f);
+        byte[] full = target.getInternalBuffer().toByteArray();
+        String addedSlice = new String(full, savedLen, full.length - savedLen, StandardCharsets.US_ASCII);
+        target.getInternalBuffer().setSize(savedLen);
+        Matcher m = ASSIGNED_XOBJECT_PATTERN.matcher(addedSlice);
+        if (!m.find()) {
+            throw new IllegalStateException("Could not determine iText image name from: " + addedSlice);
+        }
+        return m.group(1);
+    }
+
+    private static String remapXObjectNames(String rawOps, Map<String, String> mapping) {
+        if (mapping.isEmpty()) return rawOps;
+        Matcher m = Pattern.compile("/(Xf\\d+|img\\d+)\\b").matcher(rawOps);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) {
+            String key = m.group(1);
+            String replacement = mapping.getOrDefault(key, "/" + key);
+            m.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private void drawPageNo(int[] pageNo) {
         String stream = """
                 1 0 0 1 0 0 cm
                 BT
@@ -327,7 +384,7 @@ public class SbiNewTemplate implements BankPdfTemplate {
                 [] 0 d
                 2 J
                 """;
-        cs.appendRawCommands(String.format(Locale.ROOT, stream, pageNo[0]++) + "\n");
+        appendRaw(String.format(Locale.ROOT, stream, pageNo[0]++) + "\n");
     }
 
     private float drawTransactionRow(float rowTopY, String date, List<String> narrationLines,
@@ -340,9 +397,8 @@ public class SbiNewTemplate implements BankPdfTemplate {
         if (rowBottomY < 124f) {
             drawTableFooterAt(rowTopY);
             drawPageNo(pageNo);
-            pc.nextPage();
-            cs = pc.cs();
-            cs.appendRawCommands("""
+            startNewPage();
+            appendRaw("""
                     q
                     BT
                     36 806 Td
@@ -355,7 +411,7 @@ public class SbiNewTemplate implements BankPdfTemplate {
                     ()Tj
                     ET
                     """);
-            drawTableHeader(pc, false);
+            drawTableHeader(false, Map.of());
             rowTopY = PAGE_TXN_Y;
             rowBottomY = rowTopY - rowHeight;
         }
@@ -402,19 +458,29 @@ public class SbiNewTemplate implements BankPdfTemplate {
         return rowBottomY;
     }
 
-    private float drawStatementSummaryAt(PageCursor pc, float topY, int[] pageNo) throws Exception {
+    private float drawStatementSummaryAt(float topY, int[] pageNo) throws Exception {
         float summaryHeight = 136.43f;
         if (topY - summaryHeight < 124f) {
             drawPageNo(pageNo);
-            pc.nextPage();
-            cs = pc.cs();
+            startNewPage();
             topY = 822f;
         }
-        PDPage page = pc.page();
-        PDDocument doc = pc.doc();
-        var first = cachedXObjects.entrySet().iterator().next();
-        PDImageXObject ximg = first.getValue();
-        page.getResources().put(COSName.getPDFName(first.getKey()), ximg);
+
+        String assignedImgName;
+        PdfReader srcReader = new PdfReader(new File("sbinew.pdf").getAbsolutePath());
+        try {
+            PdfDictionary pageDict = srcReader.getPageN(3);
+            PdfDictionary xobjs = pageDict.getAsDict(PdfName.RESOURCES).getAsDict(PdfName.XOBJECT);
+            PRStream imgStream = (PRStream) PdfReader.getPdfObject(xobjs.get(new PdfName("img32")));
+            byte[] rawFlate = PdfReader.getStreamBytesRaw(imgStream);
+            int imgW = imgStream.getAsNumber(PdfName.WIDTH).intValue();
+            int imgH = imgStream.getAsNumber(PdfName.HEIGHT).intValue();
+            Image rawImg = Image.getInstance(imgW, imgH, 3, 8, rawFlate);
+            rawImg.setDeflated(true);
+            assignedImgName = attachImageViaPublicApi(cb, rawImg);
+        } finally {
+            srcReader.close();
+        }
 
         final float BASE_Y = 348f;
         final float BLOCK_HEIGHT = 87f;
@@ -461,18 +527,39 @@ public class SbiNewTemplate implements BankPdfTemplate {
                                 " To " + formatIsoInstantDate(stmt.meta.statementPeriodEnd))
         );
 
-        String summaryTemplate = load("/sbinewstreams/summary.pdfops");
+        String summaryTemplate = remapXObjectNames(load("/sbinewstreams/summary.pdfops"), Map.of("img32", assignedImgName));
         String rendered = renderPdfOps(summaryTemplate, sumFields);
-        cs.appendRawCommands(String.format(Locale.ROOT,
+        appendRaw(String.format(Locale.ROOT,
                 "q\n1 0 0 1 0 %.2f cm\n%s\nQ\n", deltaY, rendered));
         return bottomY;
     }
 
-    // ---------- All other methods unchanged ----------
+    private static boolean isBlank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    private static String valOrDefault(String s, String def) {
+        return isBlank(s) ? def : s.trim();
+    }
+
+    private static String formatOpenDate(String raw) {
+        if (isBlank(raw)) return "09/05/2022";
+        String s = raw.trim();
+        if (s.matches("\\d{2}/\\d{2}/\\d{4}")) return s;
+        if (s.matches("\\d{2}-\\d{2}-\\d{4}")) return s.replace('-', '/');
+        if (s.matches("\\d{4}-\\d{2}-\\d{2}.*")) {
+            try {
+                LocalDate d = LocalDate.parse(s.substring(0, 10));
+                return d.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT));
+            } catch (Exception ignored) {
+            }
+        }
+        return s;
+    }
 
     private static String formatCurrentDate() {
         return DateTimeFormatter.ofPattern("dd-MM-yyyy")
-                .withZone(ZoneOffset.UTC)
+                .withZone(ZoneId.of("Asia/Kolkata"))
                 .format(Instant.now());
     }
 
@@ -481,7 +568,7 @@ public class SbiNewTemplate implements BankPdfTemplate {
         float deltaY = rowTopY - baseY;
         float footerHeight = 30.25f;
         float footerBottomY = rowTopY - footerHeight;
-        cs.appendRawCommands(String.format(Locale.ROOT,
+        appendRaw(String.format(Locale.ROOT,
                 "q\n1 0 0 1 0 %.2f cm\n%s\nQ\n",
                 deltaY, load("/sbinewstreams/tablefooter.pdfops")));
         return footerBottomY;
@@ -495,8 +582,6 @@ public class SbiNewTemplate implements BankPdfTemplate {
             hardLine = hardLine.trim().replaceAll("[ \\t]+", " ");
             List<String> wrapped;
             try {
-                // Table details cell width is 150f (from x=130f to 280f), text starts at x=138f.
-                // Available width is 142f. We use 138f max width to ensure a clean 4pt padding from the column line.
                 wrapped = wrapTextToWidth(hardLine, font, 8f, 118f);
             } catch (Exception e) {
                 wrapped = List.of(hardLine);
@@ -510,12 +595,10 @@ public class SbiNewTemplate implements BankPdfTemplate {
         return lines;
     }
 
-    private static List<String> wrapTextToWidth(String text, PDFont font, float fontSize, float maxWidth) throws IOException {
+    private static List<String> wrapTextToWidth(String text, BaseFont font, float fontSize, float maxWidth) {
         List<String> result = new ArrayList<>();
         if (text == null || text.isBlank()) return result;
 
-        // Split text into tokens by spaces and delimiters like '/', '-', '@', ':', '*'
-        // Keeping delimiters attached to the preceding token (e.g. "UPI/", "DR/")
         List<String> tokens = new ArrayList<>();
         StringBuilder currentToken = new StringBuilder();
         for (int i = 0; i < text.length(); i++) {
@@ -547,7 +630,6 @@ public class SbiNewTemplate implements BankPdfTemplate {
                 if (tokWidth <= maxWidth) {
                     currentLine.append(tok);
                 } else {
-                    // Token is wider than maxWidth on its own; break character by character
                     for (int ci = 0; ci < tok.length(); ci++) {
                         char ch = tok.charAt(ci);
                         String testChunk = currentLine.toString() + ch;
@@ -567,11 +649,11 @@ public class SbiNewTemplate implements BankPdfTemplate {
         return result;
     }
 
-    private void drawCell(float x, float topY, float width, float height, boolean drawBottom) throws IOException {
+    private void drawCell(float x, float topY, float width, float height, boolean drawBottom) {
         float bottomY = topY - height;
-        cs.appendRawCommands(String.format(Locale.ROOT,
+        appendRaw(String.format(Locale.ROOT,
                 "1 1 1 rg\n%.2f %.2f %.2f -%.2f re\nf\n", x, topY, width, height));
-        cs.appendRawCommands(String.format(Locale.ROOT,
+        appendRaw(String.format(Locale.ROOT,
                 """
                 0.5 w 0 J 0.72157 0.72157 0.72157 RG [] 0 d
                 %.2f %.2f m %.2f %.2f l S
@@ -587,85 +669,41 @@ public class SbiNewTemplate implements BankPdfTemplate {
                 x + width, topY + 0.25f, x + width, bottomY - 0.25f));
     }
 
-    private void drawText(float x, float y, String text) throws IOException {
+    private void drawText(float x, float y, String text) {
         drawText(x, y, text, 8f);
     }
 
-    private void drawText(float x, float y, String text, float fontSize) throws IOException {
-        cs.appendRawCommands(String.format(Locale.ROOT,
+    private void drawText(float x, float y, String text, float fontSize) {
+        appendRaw(String.format(Locale.ROOT,
                 "BT\n1 0 0 1 %.2f %.2f Tm\n/F1 %.2f Tf\n0 0 0 rg\n(%s)Tj\nET\n",
                 x, y, fontSize, pdfEscapeLiteral(text)));
     }
 
-    private void drawTableHeader(PageCursor pc, boolean firstPage) throws IOException {
+    private void drawTableHeader(boolean firstPage, Map<String, String> page1Mapping) throws IOException {
         if (firstPage) {
-            String template = load("/sbinewstreams/tableheader1.pdfops");
-            cs.appendRawCommands(template + "\n");
+            String template = remapXObjectNames(load("/sbinewstreams/tableheader1.pdfops"), page1Mapping);
+            appendRaw(template + "\n");
         } else {
-            PDPage page = pc.page();
-            PDDocument doc = pc.doc();
+            ensureSharedFormsCreated();
+            Map<String, String> pNMap = new LinkedHashMap<>();
+            pNMap.put("Xf24", createWrapperFormOnPage(43f, 8f, "/sbinewstreams/xf24.pdfops", "Xf14"));
+            pNMap.put("Xf23", createWrapperFormOnPage(49f, 8f, "/sbinewstreams/xf23.pdfops", "Xf12"));
+            pNMap.put("Xf18", attachTemplateViaPublicApi(cb, sharedForms.get("Xf18")));
+            pNMap.put("Xf27", createWrapperFormOnPage(35f, 8f, "/sbinewstreams/xf27.pdfops", "Xf21"));
+            pNMap.put("Xf26", createWrapperFormOnPage(32f, 8f, "/sbinewstreams/xf26.pdfops", "Xf19"));
+            pNMap.put("Xf25", createWrapperFormOnPage(31f, 8f, "/sbinewstreams/xf25.pdfops", "Xf16"));
 
-            List<RawFormDef> defs = List.of(
-                    new RawFormDef("Xf24", new PDRectangle(0, 0, 43, 8), load("/sbinewstreams/xf24.pdfops")),
-                    new RawFormDef("Xf23", new PDRectangle(0, 0, 49, 8), load("/sbinewstreams/xf23.pdfops")),
-                    new RawFormDef("Xf18", new PDRectangle(0, 0, 34, 37), load("/sbinewstreams/xf18.pdfops")),
-                    new RawFormDef("Xf27", new PDRectangle(0, 0, 35, 8), load("/sbinewstreams/xf27.pdfops")),
-                    new RawFormDef("Xf26", new PDRectangle(0, 0, 32, 8), load("/sbinewstreams/xf26.pdfops")),
-                    new RawFormDef("Xf25", new PDRectangle(0, 0, 31, 8), load("/sbinewstreams/xf25.pdfops"))
-            );
-            List<RawFormDef> ch = List.of(
-                    new RawFormDef("Xf12", new PDRectangle(0, 0, 49, 8), load("/sbinewstreams/xf12.pdfops")),
-                    new RawFormDef("Xf21", new PDRectangle(0, 0, 35, 8), load("/sbinewstreams/xf21.pdfops")),
-                    new RawFormDef("Xf19", new PDRectangle(0, 0, 32, 8), load("/sbinewstreams/xf19.pdfops")),
-                    new RawFormDef("Xf16", new PDRectangle(0, 0, 31, 8), load("/sbinewstreams/xf16.pdfops")),
-                    new RawFormDef("Xf14", new PDRectangle(0, 0, 43, 8), load("/sbinewstreams/xf14.pdfops"))
-            );
-
-            Map<String, PDFormXObject> forms = XObjectFactory.createRawForms(doc, defs);
-            Map<String, PDFormXObject> childs = XObjectFactory.createRawForms(doc, ch);
-
-            PDFormXObject xfparent = forms.get("Xf24");
-            PDFormXObject xfchild = childs.get("Xf14");
-            PDResources res = xfparent.getResources();
-            if (res == null) { res = new PDResources(); xfparent.setResources(res); }
-            res.put(COSName.getPDFName("Xf14"), xfchild);
-
-            xfparent = forms.get("Xf23");
-            xfchild = childs.get("Xf12");
-            res = xfparent.getResources();
-            if (res == null) { res = new PDResources(); xfparent.setResources(res); }
-            res.put(COSName.getPDFName("Xf12"), xfchild);
-
-            xfparent = forms.get("Xf27");
-            xfchild = childs.get("Xf21");
-            res = xfparent.getResources();
-            if (res == null) { res = new PDResources(); xfparent.setResources(res); }
-            res.put(COSName.getPDFName("Xf21"), xfchild);
-
-            xfparent = forms.get("Xf26");
-            xfchild = childs.get("Xf19");
-            res = xfparent.getResources();
-            if (res == null) { res = new PDResources(); xfparent.setResources(res); }
-            res.put(COSName.getPDFName("Xf19"), xfchild);
-
-            xfparent = forms.get("Xf25");
-            xfchild = childs.get("Xf16");
-            res = xfparent.getResources();
-            if (res == null) { res = new PDResources(); xfparent.setResources(res); }
-            res.put(COSName.getPDFName("Xf16"), xfchild);
-
-            XObjectFactory.attachFormsToPage(page, forms);
-            String template = load("/sbinewstreams/tableheader2.pdfops");
-            cs.appendRawCommands(template + "\n");
+            String template = remapXObjectNames(load("/sbinewstreams/tableheader2.pdfops"), pNMap);
+            appendRaw(template + "\n");
         }
     }
 
-    private static float AlignXtoRight(String text, PDType1Font font, float rightEdge, float fontSize) throws IOException {
+    private static float AlignXtoRight(String text, BaseFont font, float rightEdge, float fontSize) {
         float textWidth = safeStringWidth(font, text, fontSize);
         return rightEdge - textWidth;
     }
 
-    private float centerAlignedX(String text, float colX, float colWidth, float fontSize) throws IOException {
+    private float centerAlignedX(String text, float colX, float colWidth, float fontSize) {
         float textWidth = safeStringWidth(font, text, fontSize);
         return colX + (colWidth - textWidth) / 2f;
     }
@@ -699,11 +737,29 @@ public class SbiNewTemplate implements BankPdfTemplate {
     }
 
     private static String formatIsoInstantDate(String isoInstant) {
-        return DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ROOT).withZone(ZoneOffset.UTC).format(Instant.parse(isoInstant));
+        if (isBlank(isoInstant)) return "";
+        String s = isoInstant.trim();
+        try {
+            return DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ROOT).withZone(ZoneOffset.UTC).format(Instant.parse(s));
+        } catch (Exception ignored) {
+        }
+        if (s.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            return LocalDate.parse(s).format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ROOT));
+        }
+        return s.replace('/', '-');
     }
 
     private static String formatIsoInstantDate2(String isoInstant) {
-        return DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT).withZone(ZoneOffset.UTC).format(Instant.parse(isoInstant));
+        if (isBlank(isoInstant)) return "";
+        String s = isoInstant.trim();
+        try {
+            return DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT).withZone(ZoneOffset.UTC).format(Instant.parse(s));
+        } catch (Exception ignored) {
+        }
+        if (s.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            return LocalDate.parse(s).format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT));
+        }
+        return s.replace('-', '/');
     }
 
     private static String renderPdfOps(String template, Map<String, ?> values) {
@@ -749,68 +805,60 @@ public class SbiNewTemplate implements BankPdfTemplate {
         }
     }
 
-    private void attachPage1FormXObjects(PDDocument doc, PDPage page) throws IOException {
-        List<RawFormDef> defs = List.of(
-                new RawFormDef("Xf3", new PDRectangle(0, 0, 16, 19), load("/sbinewstreams/xf3.pdfops")),
-                new RawFormDef("Xf13", new PDRectangle(0, 0, 49, 8), load("/sbinewstreams/xf13.pdfops")),
-                new RawFormDef("Xf4", new PDRectangle(0, 0, 16, 16), load("/sbinewstreams/xf4.pdfops")),
-                new RawFormDef("Xf1", new PDRectangle(0, 0, 20, 20), load("/sbinewstreams/xf1.pdfops")),
-                new RawFormDef("Xf11", new PDRectangle(0, 0, 93, 32), load("/sbinewstreams/xf11.pdfops")),
-                new RawFormDef("Xf22", new PDRectangle(0, 0, 35, 8), load("/sbinewstreams/xf22.pdfops")),
-                new RawFormDef("Xf2", new PDRectangle(0, 0, 20, 20), load("/sbinewstreams/xf2.pdfops")),
-                new RawFormDef("Xf10", new PDRectangle(0, 0, 20, 20), load("/sbinewstreams/xf10.pdfops")),
-                new RawFormDef("Xf20", new PDRectangle(0, 0, 32, 8), load("/sbinewstreams/xf20.pdfops")),
-                new RawFormDef("Xf9", new PDRectangle(0, 0, 13, 15), load("/sbinewstreams/xf9.pdfops")),
-                new RawFormDef("Xf7", new PDRectangle(0, 0, 18, 13), load("/sbinewstreams/xf7.pdfops")),
-                new RawFormDef("Xf8", new PDRectangle(0, 0, 117, 23), load("/sbinewstreams/xf8.pdfops")),
-                new RawFormDef("Xf5", new PDRectangle(0, 0, 16, 16), load("/sbinewstreams/xf5.pdfops")),
-                new RawFormDef("Xf6", new PDRectangle(0, 0, 14, 14), load("/sbinewstreams/xf6.pdfops")),
-                new RawFormDef("Xf18", new PDRectangle(0, 0, 34, 37), load("/sbinewstreams/xf18.pdfops")),
-                new RawFormDef("Xf17", new PDRectangle(0, 0, 31, 8), load("/sbinewstreams/xf17.pdfops")),
-                new RawFormDef("Xf15", new PDRectangle(0, 0, 43, 8), load("/sbinewstreams/xf15.pdfops"))
-        );
-        List<RawFormDef> ch = List.of(
-                new RawFormDef("Xf12", new PDRectangle(0, 0, 49, 8), load("/sbinewstreams/xf12.pdfops")),
-                new RawFormDef("Xf21", new PDRectangle(0, 0, 35, 8), load("/sbinewstreams/xf21.pdfops")),
-                new RawFormDef("Xf19", new PDRectangle(0, 0, 32, 8), load("/sbinewstreams/xf19.pdfops")),
-                new RawFormDef("Xf16", new PDRectangle(0, 0, 31, 8), load("/sbinewstreams/xf16.pdfops")),
-                new RawFormDef("Xf14", new PDRectangle(0, 0, 43, 8), load("/sbinewstreams/xf14.pdfops"))
-        );
+    private PdfTemplate createLeafTemplate(float w, float h, String resourcePath) throws IOException {
+        PdfTemplate tpl = cb.createTemplate(w, h);
+        tpl.setMatrix(1f, 0f, 0f, 1f, 0f, 0f);
+        tpl.getInternalBuffer().append(load(resourcePath).getBytes(StandardCharsets.US_ASCII));
+        return tpl;
+    }
 
-        Map<String, PDFormXObject> forms = XObjectFactory.createRawForms(doc, defs);
-        Map<String, PDFormXObject> childs = XObjectFactory.createRawForms(doc, ch);
+    private String createLeafFormOnPage(float w, float h, String resourcePath) throws IOException {
+        return attachTemplateViaPublicApi(cb, createLeafTemplate(w, h, resourcePath));
+    }
 
-        PDFormXObject xfparent = forms.get("Xf13");
-        PDFormXObject xfchild = childs.get("Xf12");
-        PDResources res = xfparent.getResources();
-        if (res == null) { res = new PDResources(); xfparent.setResources(res); }
-        res.put(COSName.getPDFName("Xf12"), xfchild);
+    private String createWrapperFormOnPage(float w, float h, String resourcePath, String childLogicalName) throws IOException {
+        PdfTemplate wrapper = cb.createTemplate(w, h);
+        wrapper.setMatrix(1f, 0f, 0f, 1f, 0f, 0f);
+        String assignedChildName = attachTemplateViaPublicApi(wrapper, sharedForms.get(childLogicalName));
+        String remapped = remapXObjectNames(load(resourcePath), Map.of(childLogicalName, assignedChildName));
+        wrapper.getInternalBuffer().append(remapped.getBytes(StandardCharsets.US_ASCII));
+        return attachTemplateViaPublicApi(cb, wrapper);
+    }
 
-        xfparent = forms.get("Xf22");
-        xfchild = childs.get("Xf21");
-        res = xfparent.getResources();
-        if (res == null) { res = new PDResources(); xfparent.setResources(res); }
-        res.put(COSName.getPDFName("Xf21"), xfchild);
+    private void ensureSharedFormsCreated() throws IOException {
+        if (sharedForms.isEmpty()) {
+            sharedForms.put("Xf12", createLeafTemplate(49f, 8f, "/sbinewstreams/xf12.pdfops"));
+            sharedForms.put("Xf14", createLeafTemplate(43f, 8f, "/sbinewstreams/xf14.pdfops"));
+            sharedForms.put("Xf16", createLeafTemplate(31f, 8f, "/sbinewstreams/xf16.pdfops"));
+            sharedForms.put("Xf18", createLeafTemplate(34f, 37f, "/sbinewstreams/xf18.pdfops"));
+            sharedForms.put("Xf19", createLeafTemplate(32f, 8f, "/sbinewstreams/xf19.pdfops"));
+            sharedForms.put("Xf21", createLeafTemplate(35f, 8f, "/sbinewstreams/xf21.pdfops"));
+        }
+    }
 
-        xfparent = forms.get("Xf20");
-        xfchild = childs.get("Xf19");
-        res = xfparent.getResources();
-        if (res == null) { res = new PDResources(); xfparent.setResources(res); }
-        res.put(COSName.getPDFName("Xf19"), xfchild);
+    private Map<String, String> attachPage1FormXObjects() throws IOException {
+        ensureSharedFormsCreated();
+        Map<String, String> mapping = new LinkedHashMap<>();
 
-        xfparent = forms.get("Xf17");
-        xfchild = childs.get("Xf16");
-        res = xfparent.getResources();
-        if (res == null) { res = new PDResources(); xfparent.setResources(res); }
-        res.put(COSName.getPDFName("Xf16"), xfchild);
+        mapping.put("Xf3", createLeafFormOnPage(16f, 19f, "/sbinewstreams/xf3.pdfops"));
+        mapping.put("Xf13", createWrapperFormOnPage(49f, 8f, "/sbinewstreams/xf13.pdfops", "Xf12"));
+        mapping.put("Xf4", createLeafFormOnPage(16f, 16f, "/sbinewstreams/xf4.pdfops"));
+        mapping.put("Xf1", createLeafFormOnPage(20f, 20f, "/sbinewstreams/xf1.pdfops"));
+        mapping.put("Xf11", createLeafFormOnPage(93f, 32f, "/sbinewstreams/xf11.pdfops"));
+        mapping.put("Xf22", createWrapperFormOnPage(35f, 8f, "/sbinewstreams/xf22.pdfops", "Xf21"));
+        mapping.put("Xf2", createLeafFormOnPage(20f, 20f, "/sbinewstreams/xf2.pdfops"));
+        mapping.put("Xf10", createLeafFormOnPage(20f, 20f, "/sbinewstreams/xf10.pdfops"));
+        mapping.put("Xf20", createWrapperFormOnPage(32f, 8f, "/sbinewstreams/xf20.pdfops", "Xf19"));
+        mapping.put("Xf9", createLeafFormOnPage(13f, 15f, "/sbinewstreams/xf9.pdfops"));
+        mapping.put("Xf7", createLeafFormOnPage(18f, 13f, "/sbinewstreams/xf7.pdfops"));
+        mapping.put("Xf8", createLeafFormOnPage(117f, 23f, "/sbinewstreams/xf8.pdfops"));
+        mapping.put("Xf5", createLeafFormOnPage(16f, 16f, "/sbinewstreams/xf5.pdfops"));
+        mapping.put("Xf6", createLeafFormOnPage(14f, 14f, "/sbinewstreams/xf6.pdfops"));
+        mapping.put("Xf18", attachTemplateViaPublicApi(cb, sharedForms.get("Xf18")));
+        mapping.put("Xf17", createWrapperFormOnPage(31f, 8f, "/sbinewstreams/xf17.pdfops", "Xf16"));
+        mapping.put("Xf15", createWrapperFormOnPage(43f, 8f, "/sbinewstreams/xf15.pdfops", "Xf14"));
 
-        xfparent = forms.get("Xf15");
-        xfchild = childs.get("Xf14");
-        res = xfparent.getResources();
-        if (res == null) { res = new PDResources(); xfparent.setResources(res); }
-        res.put(COSName.getPDFName("Xf14"), xfchild);
-
-        XObjectFactory.attachFormsToPage(page, forms);
+        return mapping;
     }
 
     private static float rowHeightForLines(int lines) {
@@ -823,21 +871,10 @@ public class SbiNewTemplate implements BankPdfTemplate {
         };
     }
 
-    private static void extractImagesFromPage(PDDocument doc, int pageIndex, Map<String, BufferedImage> out) throws IOException {
-        PDPage page = doc.getPage(pageIndex);
-        PDResources resources = page.getResources();
-        if (resources == null) return;
-        for (COSName name : resources.getXObjectNames()) {
-            PDXObject xobj = resources.getXObject(name);
-            if (xobj instanceof PDImageXObject img) {
-                out.putIfAbsent(name.getName(), img.getImage());
-            }
-        }
-    }
-    private static float safeStringWidth(PDFont font, String text, float fontSize) {
+    private static float safeStringWidth(BaseFont font, String text, float fontSize) {
         if (text == null || text.isEmpty()) return 0f;
         try {
-            return (font.getStringWidth(text) / 1000f) * fontSize;
+            return font.getWidthPoint(text, fontSize);
         } catch (Exception e) {
             return text.length() * fontSize * 0.55f;
         }

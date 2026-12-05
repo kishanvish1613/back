@@ -33,4 +33,16 @@ public class StatementUserDetails {
   public String crn;           // CRN (Kotak)
   public String nomineeName;   // Nominee Name
   public String customerType;  // Customer Type (e.g. Sole Propertary)
+
+  // --- SBI New header fields ---
+  public String accountOpenDate;
+  public String unclearedAmount;
+  public String modBal;
+  public String lien;
+  public String limit;
+  public String monthlyAvgBalance;
+  public String interestRate;
+  public String drawingPower;
+  public String accountStatus;
+  public String currency;
 }

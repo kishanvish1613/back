@@ -143,6 +143,7 @@ public class AllBanksOcrVerificationTest {
                 Bhopal - 462010
                 Madhya Pradesh - India
                 MICR 462485007 IFSC Code KKBK0005891
+                CKYC Number xxxxxxxxxx6866
                 Account No. 9947281077
                 Account Type Savings
                 Branch Bhopal - Hamedia Road
@@ -158,8 +159,13 @@ public class AllBanksOcrVerificationTest {
         assertEquals("xxxxxx478", r.customerRelNo);
         assertEquals("Savings", r.accountType);
         assertEquals("Bhopal - Hamedia Road", r.branch);
+        assertEquals("Active", r.accountStatus);
+        assertEquals("No", r.nomineeName);
+        assertEquals("INDIAN RUPEE", r.currency);
         assertEquals("KKBK0005891", r.ifsc);
         assertEquals("462485007", r.micr);
+        assertEquals("xxxxxxxxxx6866", r.ckycr);
+        assertTrue(r.address.contains("Bhopal - 462010"));
         assertEquals("01-09-2026", r.statementPeriodStart);
         assertEquals("30-11-2026", r.statementPeriodEnd);
     }
@@ -205,5 +211,70 @@ public class AllBanksOcrVerificationTest {
         assertEquals("11/06/2026", r.statementPeriodEnd);
         assertEquals("919601783479", r.phoneNumber);
         assertEquals("jaihindcarrierservices@gmail.com", r.email);
+    }
+
+    @Test
+    public void testSbiNewPlainTextOcr() {
+        String sbiNewText = """
+                State Bank of India
+                BHOPAL-462001
+                Ms. Laxmi  Gouswami
+                SONU2003GOSWAMI@GMAIL.COM
+                M N INDIRA SAHAYAT NAGAR,DIG BANGLA
+                BERASIA ROAD,BHOPAL,Bhopal,463106
+                Date of Statement : 02-11-2026
+                Clear Balance : 256.40CR
+                Uncleared Amount : 0.00
+                +MOD Bal : 0.00
+                Lien : 0.0
+                Limit : 0.00
+                Monthly Avg Balance : 0.00
+                Interest Rate : 2.50 % p.a.
+                Drawing Power : 0.00
+                Account open Date : 14/11/2025
+                POST BOX NO.40, 7,HAMIDIA ROAD,BHOPAL-462001,BHOPAL, MADHYA PRADESH
+                Branch Code : 1201
+                Branch Name : HAMIDIA ROAD
+                Branch Email ID : sbi.01201@sbi.co.in
+                Branch Phone : 8989791853
+                CIF Number : 92289909261
+                Account Number : 44645704382
+                Product : LOTUS SAVING  BANK-ADHAR- CHQ
+                IFSC Code : SBIN0001201
+                Currency : INR
+                Account Status : OPEN
+                CKYCR Number : 30006754613967
+                MICR Code : 462002026
+                Nominee Name : XXXXXXXXXXXX
+                """;
+
+        OcrResult r = OcrProcessingService.process(sbiNewText);
+        assertEquals("SBINEW", r.bankName);
+        assertEquals("Ms. Laxmi Gouswami", r.name);
+        assertEquals("SONU2003GOSWAMI@GMAIL.COM", r.email);
+        assertTrue(r.address.contains("BERASIA ROAD,BHOPAL,Bhopal,463106"), "Address mismatch: " + r.address);
+        assertEquals("02-11-2026", r.statementPeriodEnd);
+        assertEquals("256.40", r.closingBalance);
+        assertEquals("0.00", r.unclearedAmount);
+        assertEquals("0.00", r.modBal);
+        assertEquals("0.0", r.lien);
+        assertEquals("0.00", r.limit);
+        assertEquals("0.00", r.monthlyAvgBalance);
+        assertEquals("2.50 % p.a.", r.interestRate);
+        assertEquals("0.00", r.drawingPower);
+        assertEquals("14/11/2025", r.accountOpenDate);
+        assertEquals("1201", r.branchCode);
+        assertEquals("HAMIDIA ROAD", r.branch);
+        assertEquals("sbi.01201@sbi.co.in", r.branchEmail);
+        assertEquals("8989791853", r.branchPhoneNo);
+        assertEquals("92289909261", r.customerRelNo);
+        assertEquals("44645704382", r.accountNumber);
+        assertEquals("LOTUS SAVING BANK-ADHAR- CHQ", r.accountType);
+        assertEquals("SBIN0001201", r.ifsc);
+        assertEquals("INR", r.currency);
+        assertEquals("OPEN", r.accountStatus);
+        assertEquals("30006754613967", r.ckycr);
+        assertEquals("462002026", r.micr);
+        assertEquals("XXXXXXXXXXXX", r.nomineeName);
     }
 }

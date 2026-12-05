@@ -16,6 +16,65 @@ import java.util.*;
 
 public class KotakNewTemplate implements BankPdfTemplate {
 
+    private static final java.time.format.DateTimeFormatter KOTAK_FILE_DATE =
+            java.time.format.DateTimeFormatter.ofPattern("dd-MMM-yyyy", Locale.ENGLISH);
+
+    @Override
+    public boolean handlesOwnEncryption() {
+        return true;
+    }
+
+    @Override
+    public String buildDownloadFilename(Statement statement) {
+        return buildKotakStatementFilename(statement);
+    }
+
+    public static String buildKotakStatementFilename(Statement statement) {
+        String startStr = statement != null && statement.meta != null ? statement.meta.statementPeriodStart : null;
+        String endStr = statement != null && statement.meta != null ? statement.meta.statementPeriodEnd : null;
+
+        if ((startStr == null || startStr.trim().isEmpty()) && statement != null && statement.transactions != null && !statement.transactions.isEmpty()) {
+            startStr = statement.transactions.get(0).date;
+        }
+        if ((endStr == null || endStr.trim().isEmpty()) && statement != null && statement.transactions != null && !statement.transactions.isEmpty()) {
+            endStr = statement.transactions.get(statement.transactions.size() - 1).date;
+        }
+
+        java.time.LocalDate start = parseKotakFileDate(startStr);
+        java.time.LocalDate end = parseKotakFileDate(endStr);
+        if (startStr == null && endStr != null) {
+            start = end;
+        } else if (endStr == null && startStr != null) {
+            end = start;
+        } else if (start.isAfter(end)) {
+            java.time.LocalDate tmp = start;
+            start = end;
+            end = tmp;
+        }
+        return "AccountStatement_" + start.format(KOTAK_FILE_DATE) + "_" + end.format(KOTAK_FILE_DATE) + ".pdf";
+    }
+
+    private static java.time.LocalDate parseKotakFileDate(String dateStr) {
+        if (dateStr == null || dateStr.trim().isEmpty()) {
+            return java.time.LocalDate.now();
+        }
+        String s = dateStr.trim();
+        if (s.contains("T")) {
+            s = s.substring(0, s.indexOf('T')).trim();
+        }
+        String[] patterns = {
+                "yyyy-MM-dd", "dd-MMM-yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "dd MMM yyyy",
+                "yyyy/MM/dd", "dd.MM.yyyy", "d-MMM-yyyy", "d MMM yyyy", "d/M/yyyy", "d-M-yyyy"
+        };
+        for (String p : patterns) {
+            try {
+                return java.time.LocalDate.parse(s, java.time.format.DateTimeFormatter.ofPattern(p, Locale.ENGLISH));
+            } catch (Exception ignored) {
+            }
+        }
+        return java.time.LocalDate.now();
+    }
+
     private final float TXNROW_H = 10.68f;
     private final float LINE_H = 7.68f;
 
@@ -439,7 +498,10 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.showText("Account Status ");
         cs.setFont(fonts.semiBold, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
-        cs.showText("Active");
+        String statusVal = (stmt.details.accountStatus != null && !stmt.details.accountStatus.isBlank())
+                ? stmt.details.accountStatus
+                : "Active";
+        cs.showText(statusVal);
         cs.endText();
 
         // Nominee Registered
@@ -464,7 +526,10 @@ public class KotakNewTemplate implements BankPdfTemplate {
         cs.showText("Currency ");
         cs.setFont(fonts.semiBold, 9);
         cs.setNonStrokingColor(0f, 0f, 0f);
-        cs.showText("INDIAN RUPEE");
+        String currVal = (stmt.details.currency != null && !stmt.details.currency.isBlank())
+                ? stmt.details.currency
+                : "INDIAN RUPEE";
+        cs.showText(currVal);
         cs.endText();
     }
 

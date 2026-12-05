@@ -113,14 +113,14 @@ public class KotakNewMetadataVerificationTest {
             assertEquals("JasperReports (Account_statement)", doc.getDocumentInformation().getCreator());
         }
 
-        // SBI New should still produce its strict OpenPDF 1.3.32 / JasperReports 6.21.2 metadata and 40-bit RC4 encryption
+        // SBI New produces its updated strict OpenPDF 1.3.43 / JasperReports 7.0.7 metadata and 40-bit RC4 encryption
         SbiNewTemplate sbiTemplate = new SbiNewTemplate();
         Statement sbiStmt = createSampleKotakStatement();
         sbiStmt.meta.password = "1234";
         byte[] sbiBytes = sbiTemplate.generate(sbiStmt);
         try (PDDocument doc = PDDocument.load(sbiBytes, "1234")) {
-            assertEquals("OpenPDF 1.3.32", doc.getDocumentInformation().getProducer());
-            assertEquals("JasperReports Library version 6.21.2-8434a0bd7c3bbc37cbf916f2968d35e4b165821a", doc.getDocumentInformation().getCreator());
+            assertEquals("OpenPDF 1.3.43", doc.getDocumentInformation().getProducer());
+            assertEquals("JasperReports Library version 7.0.7-072738a8", doc.getDocumentInformation().getCreator());
             assertTrue(doc.isEncrypted());
         }
     }

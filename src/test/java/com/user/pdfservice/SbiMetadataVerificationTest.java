@@ -138,9 +138,9 @@ public class SbiMetadataVerificationTest {
 
             System.out.println("SbiNewTemplate Version: " + doc.getVersion());
 
-            assertEquals("OpenPDF 1.3.32", info.getProducer());
+            assertEquals("OpenPDF 1.3.43", info.getProducer());
 
-            assertEquals("JasperReports Library version 6.21.2-8434a0bd7c3bbc37cbf916f2968d35e4b165821a", info.getCreator());
+            assertEquals("JasperReports Library version 7.0.7-072738a8", info.getCreator());
 
             assertEquals(1.5f, doc.getVersion(), 0.01f);
 
